@@ -1,0 +1,8 @@
+/target
+/dist
+/vendor/pdfium.dll
+/vendor/pdfium.tgz
+/assets/icon.ico
+/assets/icon.png
+/assets/pdf-file.ico
+/assets/pdf-file.png
