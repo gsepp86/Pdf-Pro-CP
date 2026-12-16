@@ -1,4 +1,4 @@
-// PDF Pro CP 0.2.0 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.2.1 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -14,7 +14,7 @@ const A4: (f32, f32) = (595.0, 842.0); // punti (1/72")
 const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // icona programma (con matita), decodificata da build.rs
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.2.0";
+const VERSION: &str = "0.2.1";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -253,7 +253,7 @@ fn outline(dst: &mut [u8], dw: usize, dh: usize, x: i32, y: i32, w: usize, h: us
 
 /// Compone UN foglio (1, 2, 4, 6, 9 o 16 pagine) su carta `pap` (punti). Usata sia per l'anteprima sia per la stampa.
 /// `ppp` = pixel per punto. Restituisce RGBA gia' ruotato come la carta fisica.
-fn compose(_pdfium: &Pdfium, docs: &[Doc], items: &[(u64, usize)], pap: (f32, f32), st: &Settings, ppp: f32, apply_tone: bool, tile: Option<(u32, u32)>) -> Option<(usize, usize, Vec<u8>)> {
+fn compose(_pdfium: &Pdfium, docs: &[Doc], edited: &HashMap<u64, PdfDocument<'static>>, items: &[(u64, usize)], pap: (f32, f32), st: &Settings, ppp: f32, apply_tone: bool, tile: Option<(u32, u32)>) -> Option<(usize, usize, Vec<u8>)> {
     let n = if st.poster >= 2 { 1 } else { st.nup.max(1) as usize };
     let (id0, p0) = *items.first()?;
     let d0 = docs.iter().find(|d| d.id == id0)?;
@@ -267,7 +267,7 @@ fn compose(_pdfium: &Pdfium, docs: &[Doc], items: &[(u64, usize)], pap: (f32, f3
     let (sw, sh) = if sheet_land { (mx, mn) } else { (mn, mx) };
     let rot = sheet_land != (pap.0 > pap.1);
     // poster: questo foglio e' solo un riquadro ingrandito della pagina
-    if let Some(t) = tile { return compose_poster(d0, p0, (sw, sh), rot, st, ppp, apply_tone, t); }
+    if let Some(t) = tile { return compose_poster(d0, edited.get(&id0).unwrap_or(&d0.pdf), p0, (sw, sh), rot, st, ppp, apply_tone, t); }
     let (bw, bh) = (((sw * ppp) as usize).max(1), ((sh * ppp) as usize).max(1));
     let mut buf = vec![255u8; bw * bh * 4];
     let (cw, ch) = (sw / cols as f32, sh / rows as f32);
@@ -286,7 +286,7 @@ fn compose(_pdfium: &Pdfium, docs: &[Doc], items: &[(u64, usize)], pap: (f32, f3
             x += st.shift_x / 25.4 * 72.0;
             y += st.shift_y / 25.4 * 72.0;
         }
-        let (iw, ih, data) = render(&d.pdf, p, ((w * ppp) as i32).max(8))?;
+        let (iw, ih, data) = render(edited.get(&id).unwrap_or(&d.pdf), p, ((w * ppp) as i32).max(8))?;
         let (xi, yi) = ((x * ppp) as i32, (y * ppp) as i32);
         blit(&mut buf, bw, bh, &data, iw, ih, xi, yi);
         if n > 1 && st.border {
@@ -318,7 +318,7 @@ fn blit_rect(dst: &mut [u8], dw: usize, dh: usize, src: &[u8], sw: usize, sh: us
 }
 
 /// Un riquadro del poster: la pagina ingrandita e divisa su piu' fogli, con sovrapposizione per incollarla.
-fn compose_poster(d: &Doc, page: usize, sheet: (f32, f32), rot: bool, st: &Settings, ppp: f32, apply_tone: bool, tile: (u32, u32)) -> Option<(usize, usize, Vec<u8>)> {
+fn compose_poster(d: &Doc, pdf: &PdfDocument<'static>, page: usize, sheet: (f32, f32), rot: bool, st: &Settings, ppp: f32, apply_tone: bool, tile: (u32, u32)) -> Option<(usize, usize, Vec<u8>)> {
     let g = st.poster.max(2) as usize;
     let (sw, sh) = sheet;
     let ov = (st.poster_overlap as f32 / 25.4 * 72.0).clamp(0.0, sw.min(sh) / 4.0);
@@ -338,7 +338,7 @@ fn compose_poster(d: &Doc, page: usize, sheet: (f32, f32), rot: bool, st: &Setti
     let (px0, py0) = (((x0 - ox) / s).max(0.0), ((y0 - oy) / s).max(0.0));
     let (px1, py1) = (((x0 + sw - ox) / s).min(pw), ((y0 + sh - oy) / s).min(ph));
     if px1 > px0 && py1 > py0 {
-        let (iw, ih, data) = render(&d.pdf, page, ((poster_w * pp) as i32).max(8))?;
+        let (iw, ih, data) = render(pdf, page, ((poster_w * pp) as i32).max(8))?;
         let k = iw as f32 / pw; // pixel per punto dell'immagine resa
         let (sx, sy) = ((px0 * k) as i32, (py0 * k) as i32);
         let (cw, ch) = (((px1 - px0) * k) as i32, ((py1 - py0) * k) as i32);
@@ -1014,7 +1014,7 @@ fn edit_contains(e: &Edit, x: f32, y: f32) -> bool {
 }
 
 // ---------- applicazione ----------
-struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, sizes: Vec<(f32, f32)>, cur: usize, zoom: f32, fitpage: bool, tex: HashMap<(usize, i32), egui::TextureHandle>, text: HashMap<usize, Vec<TCh>>, ptext: HashMap<usize, Vec<char>>, edits: Vec<Edit>, undo: Vec<Vec<Edit>>, redo: Vec<Vec<Edit>>, dirty: bool }
+struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, sizes: Vec<(f32, f32)>, cur: usize, zoom: f32, fitpage: bool, tex: HashMap<(usize, i32), egui::TextureHandle>, text: HashMap<usize, Vec<TCh>>, ptext: HashMap<usize, Vec<char>>, edits: Vec<Edit>, undo: Vec<Vec<Edit>>, redo: Vec<Vec<Edit>>, dirty: bool, edits_rev: u64 }
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Home, Doc(usize) }
 type PvKey = (u64, ColorMode, i32, i32, i32, bool); // versione del foglio + colore + chiaro/scuro + contrasto + colori + inversione
@@ -1034,7 +1034,7 @@ struct RawKey {
     rotate: bool,
     center: bool,
     paper: (i32, i32),
-    poster: (u32, u32),
+    poster: (u32, u32), edits_rev: u64,
     duplex: DuplexMode,
     res: u32,
 }
@@ -1073,6 +1073,7 @@ struct App {
     inst: Inst, inst_rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     drv_key: String, drv_info: Option<spool::DriverPrefs>, drv_sync: bool,
     grp_use: bool, grp_pages: Vec<(u64, String)>, thumb_panel: bool, facing: bool, thumbs: HashMap<(u64, usize), egui::TextureHandle>,
+    edited_cache: HashMap<u64, PdfDocument<'static>>, edited_rev: HashMap<u64, u64>, // copie con modifiche per stampa/anteprima
     editor: bool, tool: EditTool, edit_color: [u8; 3], edit_size: f32, edit_width: f32,
     sel_edit: Option<(usize, usize)>, allow_close: bool, edit_drag: Option<EditDrag>, pending_text: Option<PendingText>, confirm_close: Option<ConfirmClose>,
 }
@@ -1108,7 +1109,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: vec![], tab_drag: None, next_id: 1, quick_rect: egui::Rect::NOTHING, pwd_req: None, pwd_queue: vec![], upd: Upd::None, upd_rx: None, inst: Inst::None, inst_rx: None, drv_key: String::new(), drv_info: None, drv_sync: false, grp_use: false, grp_pages: vec![], thumb_panel, facing, thumbs: HashMap::new(), editor: false, tool: EditTool::ModifyText, edit_color: [0, 0, 0], edit_size: 14.0, edit_width: 2.0, sel_edit: None, allow_close: false, edit_drag: None, pending_text: None, confirm_close: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: vec![], tab_drag: None, next_id: 1, quick_rect: egui::Rect::NOTHING, pwd_req: None, pwd_queue: vec![], upd: Upd::None, upd_rx: None, inst: Inst::None, inst_rx: None, drv_key: String::new(), drv_info: None, drv_sync: false, grp_use: false, grp_pages: vec![], thumb_panel, facing, thumbs: HashMap::new(), edited_cache: HashMap::new(), edited_rev: HashMap::new(), editor: false, tool: EditTool::ModifyText, edit_color: [0, 0, 0], edit_size: 14.0, edit_width: 2.0, sel_edit: None, allow_close: false, edit_drag: None, pending_text: None, confirm_close: None };
         for a in init { app.open(a); }
         app
     }
@@ -1185,7 +1186,7 @@ impl App {
         if sizes.is_empty() { return Load::Fail("il documento non contiene pagine".into()); }
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let id = self.next_id; self.next_id += 1;
-        self.docs.push(Doc { id, pdf, path, name, sizes, cur: 0, zoom: 1.0, fitpage: self.st.fit_page, tex: HashMap::new(), text: HashMap::new(), ptext: HashMap::new(), edits: Vec::new(), undo: Vec::new(), redo: Vec::new(), dirty: false });
+        self.docs.push(Doc { id, pdf, path, name, sizes, cur: 0, zoom: 1.0, fitpage: self.st.fit_page, tex: HashMap::new(), text: HashMap::new(), ptext: HashMap::new(), edits: Vec::new(), undo: Vec::new(), redo: Vec::new(), dirty: false, edits_rev: 0 });
         self.tab = Tab::Doc(self.docs.len() - 1);
         self.scroll_tab = true;
         Load::Ok
@@ -1316,7 +1317,7 @@ impl App {
                                     e.rect = [orig[0] + dx, orig[1] + dy, orig[2] + dx, orig[3] + dy];
                                     if let EditKind::Ink(pts) = &mut e.kind { *pts = orig_pts.iter().map(|&(x, y)| (x + dx, y + dy)).collect(); }
                                 }
-                                self.docs[i].dirty = true;
+                                self.docs[i].dirty = true; self.docs[i].edits_rev += 1;
                             }
                         }
                     }
@@ -1508,7 +1509,7 @@ impl App {
         self.push_undo(di);
         if let Some(d) = self.docs.get_mut(di) {
             d.edits.push(e);
-            d.dirty = true;
+            d.dirty = true; d.edits_rev += 1;
             self.sel_edit = Some((di, d.edits.len() - 1));
         }
     }
@@ -1517,7 +1518,7 @@ impl App {
             if let Some(prev) = d.undo.pop() {
                 let cur = std::mem::replace(&mut d.edits, prev);
                 d.redo.push(cur);
-                d.dirty = true;
+                d.dirty = true; d.edits_rev += 1;
                 self.sel_edit = None;
             }
         }
@@ -1527,7 +1528,7 @@ impl App {
             if let Some(next) = d.redo.pop() {
                 let cur = std::mem::replace(&mut d.edits, next);
                 d.undo.push(cur);
-                d.dirty = true;
+                d.dirty = true; d.edits_rev += 1;
                 self.sel_edit = None;
             }
         }
@@ -1537,7 +1538,7 @@ impl App {
             if k < self.docs.get(di).map(|d| d.edits.len()).unwrap_or(0) {
                 self.push_undo(di);
                 self.docs[di].edits.remove(k);
-                self.docs[di].dirty = true;
+                self.docs[di].dirty = true; self.docs[di].edits_rev += 1;
                 self.sel_edit = None;
             }
         }
@@ -1568,7 +1569,7 @@ impl App {
         let n = lines.len();
         if let Some(d) = self.docs.get_mut(di) {
             for r in lines { d.edits.push(Edit { page, kind: kind.clone(), rect: r, color, size: self.edit_size, width: self.edit_width }); }
-            d.dirty = true;
+            d.dirty = true; d.edits_rev += 1;
             self.sel_edit = Some((di, d.edits.len() - 1));
         }
         self.toast(format!("Applicato a {n} riga/e di testo"));
@@ -1602,7 +1603,7 @@ impl App {
                     if ui.add_enabled(can_redo, Button::new("Ripristina (Ctrl+Y)")).clicked() { self.redo_edit(di); }
                     if ui.add_enabled(n_edits > 0, Button::new(RichText::new("Salva copia con modifiche… (Ctrl+S)").strong().color(Color32::WHITE)).fill(ACCENT)).clicked() { save = true; }
                     ui.label(RichText::new(format!("{n_edits} modifiche{}", if dirty { " · non salvate" } else { "" })).small());
-                    ui.label(RichText::new("«Modifica testo»: clicca una riga già presente e riscrivila. L'originale non viene toccato: tutto va in una copia.").weak().small());
+                    ui.label(RichText::new("«Modifica testo»: clicca una riga e riscrivila. Puoi stampare subito, senza salvare; l'originale non viene toccato.").weak().small());
                 });
             });
         if apply_sel { self.apply_markup_to_selection(); }
@@ -1672,6 +1673,34 @@ impl App {
             }
         }
     }
+    /// Copia in memoria del documento con le modifiche applicate: serve per stampare
+    /// (e vedere in anteprima) senza dover prima salvare la copia su file.
+    fn build_edited_doc(&self, di: usize) -> Result<PdfDocument<'static>, String> {
+        let d = self.docs.get(di).ok_or("Documento non trovato")?;
+        let mut dest = self.pdfium.create_new_pdf().map_err(|e| format!("Creazione del PDF non riuscita: {e}"))?;
+        dest.pages_mut().copy_page_range_from_document(&d.pdf, 0..=(d.sizes.len() - 1) as u16, 0)
+            .map_err(|e| format!("Copia delle pagine non riuscita: {e}"))?;
+        let font = dest.fonts_mut().helvetica();
+        for e in &d.edits {
+            let mut page = dest.pages().get(e.page as u16).map_err(|x| format!("Pagina {} non raggiungibile: {x}", e.page + 1))?;
+            apply_edit_annotation(&mut page, &dest, font, e)?;
+        }
+        Ok(dest)
+    }
+    /// Aggiorna la cache delle copie modificate per i documenti indicati (solo se cambiati).
+    fn refresh_edited(&mut self, ids: &[u64]) {
+        for &id in ids {
+            let Some(di) = self.docs.iter().position(|d| d.id == id) else { continue };
+            if self.docs[di].edits.is_empty() {
+                self.edited_cache.remove(&id); self.edited_rev.remove(&id);
+            } else if self.edited_rev.get(&id) != Some(&self.docs[di].edits_rev) {
+                if let Ok(doc) = self.build_edited_doc(di) {
+                    self.edited_rev.insert(id, self.docs[di].edits_rev);
+                    self.edited_cache.insert(id, doc);
+                }
+            }
+        }
+    }
     /// Salva una copia del documento con le modifiche come annotazioni PDF standard.
     /// L'originale non viene mai sovrascritto. Restituisce true se il file e' stato scritto.
     fn save_edited_copy(&mut self, di: usize) -> bool {
@@ -1687,15 +1716,9 @@ impl App {
             err("Per sicurezza il prototipo non sovrascrive il PDF originale.\nScegli un nome diverso per la copia con le modifiche.");
             return false;
         }
+        let _ = n_pages;
         let result = (|| -> Result<(), String> {
-            let mut dest = self.pdfium.create_new_pdf().map_err(|e| format!("Creazione del PDF non riuscita: {e}"))?;
-            dest.pages_mut().copy_page_range_from_document(&self.docs[di].pdf, 0..=(n_pages - 1) as u16, 0)
-                .map_err(|e| format!("Copia delle pagine non riuscita: {e}"))?;
-            let font = dest.fonts_mut().helvetica();
-            for e in &edits {
-                let mut page = dest.pages().get(e.page as u16).map_err(|x| format!("Pagina {} non raggiungibile: {x}", e.page + 1))?;
-                apply_edit_annotation(&mut page, &dest, font, e)?;
-            }
+            let dest = self.build_edited_doc(di)?;
             // scrittura su file temporaneo e poi rinomina: niente copie a meta'
             let tmp = path.with_extension("pdf.tmp");
             dest.save_to_file(&tmp).map_err(|e| format!("Non riesco a scrivere «{}»: {e}", tmp.display()))?;
@@ -1770,6 +1793,7 @@ impl App {
         let total: usize = ids.iter().filter_map(|id| self.docs.iter().find(|d| d.id == *id))
             .map(|d| sheets_for(&st, d.id, &pages_for(&st, d.cur, d.sizes.len())).len() * c).sum();
         if total == 0 { err("Nessuna pagina da stampare con l'intervallo scelto"); return; }
+        self.refresh_edited(&ids); // le modifiche non salvate vanno in stampa lo stesso
         let start = if quick { st.quick_start() } else { Instant::now() };
         self.task.push(PrintTask { ids, items: vec![], group: false, st, di: 0, job: None, sheets: vec![], order: vec![], pos: 0, area: (595.0, 842.0, 72.0), last: None, total, done: 0, cancel: false, quick, start, pdf: None, pdf_pages: vec![], jpgs: HashMap::new() });
     }
@@ -1807,6 +1831,7 @@ impl App {
             }
             return;
         }
+        self.refresh_edited(&ids);
         self.task.push(PrintTask { ids, items: vec![], group: false, st, di: 0, job: None, sheets: vec![], order: vec![], pos: 0, area: (self.paper.0, self.paper.1, 300.0), last: None, total, done: 0, cancel: false, quick: false, start: Instant::now(), pdf: Some(path), pdf_pages: vec![], jpgs: HashMap::new() });
     }
 
@@ -1824,10 +1849,15 @@ impl App {
             else { for &p in &pages { for _ in 0..c { jobs.push((d, p)); } } }
         }
         if jobs.is_empty() { return Err("Nessuna pagina da salvare con l'intervallo scelto".into()); }
+        let font = dest.fonts_mut().helvetica();
         for (d, p) in &jobs {
             let at = dest.pages().len();
             dest.pages_mut().copy_page_range_from_document(&d.pdf, *p as u16..=*p as u16, at)
                 .map_err(|e| format!("Copia della pagina non riuscita: {e}"))?;
+            for e in d.edits.iter().filter(|e| e.page == *p) {
+                let mut page = dest.pages().get(at).map_err(|x| format!("Pagina non raggiungibile: {x}"))?;
+                apply_edit_annotation(&mut page, &dest, font, e)?;
+            }
         }
         dest.save_to_file(path).map_err(|e| format!("Non riesco a scrivere «{}»: {e}", path.display()))?;
         Ok(jobs.len())
@@ -1839,6 +1869,8 @@ impl App {
         if self.st.printer.is_empty() { err("Nessuna stampante selezionata"); return; }
         if items.is_empty() { err("Nessuna pagina scelta per la stampa a gruppo".into()); return; }
         let st = self.st.clone();
+        let ids: Vec<u64> = items.iter().map(|x| x.0).collect();
+        self.refresh_edited(&ids);
         let sheets = sheets_for_items(&st, &items);
         if sheets.is_empty() { return; }
         let total = sheets.len() * st.copies.max(1) as usize;
@@ -1900,7 +1932,7 @@ impl App {
     fn send_sheet(&self, t: &mut PrintTask, s: usize) -> Result<(), String> {
         if t.last.as_ref().map(|l| l.0) != Some(s) {
             let (aw, ah, _) = t.area;
-            let (w, h, mut b) = compose(&self.pdfium, &self.docs, &t.sheets[s].items, (aw, ah), &t.st, 300.0 / 72.0, true, t.sheets[s].tile).ok_or("Rendering della pagina non riuscito")?;
+            let (w, h, mut b) = compose(&self.pdfium, &self.docs, &self.edited_cache, &t.sheets[s].items, (aw, ah), &t.st, 300.0 / 72.0, true, t.sheets[s].tile).ok_or("Rendering della pagina non riuscito")?;
             if t.pdf.is_none() { for q in b.chunks_exact_mut(4) { q.swap(0, 2); } } // RGBA -> BGRA per GDI
             t.last = Some((s, w, h, b));
         }
@@ -2360,13 +2392,14 @@ impl App {
             di, prev, sel: d0.sel, custom: d0.custom.clone(), except: d0.except.clone(), nup: d0.nup, border: d0.border, scale: d0.scale, pct: d0.pct,
             shift: ((d0.shift_x * 10.0) as i32, (d0.shift_y * 10.0) as i32),
             rotate: d0.rotate, center: d0.center, paper: (self.paper.0 as i32, self.paper.1 as i32),
-            poster: (d0.poster, d0.poster_overlap), duplex: d0.duplex, res: (ppp * 1000.0) as u32,
+            poster: (d0.poster, d0.poster_overlap), edits_rev: self.docs[di].edits_rev, duplex: d0.duplex, res: (ppp * 1000.0) as u32,
         };
         let ruota = rk.duplex.horizontal();
+        { let id = self.docs[di].id; self.refresh_edited(&[id]); } // anteprima con le modifiche
         if self.pv_raw.as_ref().map(|r| &r.0) != Some(&rk) {
             self.pv_gen += 1;
             self.pv_raw = list.get(prev)
-                .and_then(|sh| compose(&self.pdfium, &self.docs, &sh.items, self.paper, &self.draft, ppp, false, sh.tile))
+                .and_then(|sh| compose(&self.pdfium, &self.docs, &self.edited_cache, &sh.items, self.paper, &self.draft, ppp, false, sh.tile))
                 .map(|(w, h, b)| if ruota { let (w, h, b) = rot90(w, h, &b); (rk, w, h, b) } else { (rk, w, h, b) });
         }
         let tk: PvKey = (self.pv_gen, self.draft.color, self.draft.bright, self.draft.contrast, self.draft.satur, self.draft.invert);

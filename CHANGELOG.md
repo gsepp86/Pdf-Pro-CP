@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 — stampa senza salvare (2026-12-16)
+
+- Le modifiche non salvate vanno in stampa (e in anteprima di stampa) senza dover
+  prima salvare la copia; anche «Salva in PDF» le include.
+
 ## 0.2.0 — modifica testo esistente (2026-12-16)
 
 - Nuovo strumento «Modifica testo»: clic su una riga già presente, si corregge e

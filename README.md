@@ -21,11 +21,11 @@ Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
 Limiti del prototipo: la modifica del testo esistente lavora una riga alla volta e il testo
 nuovo non si riadatta da solo (se è molto più lungo può uscire dai margini); nei PDF con
 righe spezzate in più pezzi il vecchio testo viene coperto e riscritto sopra. Niente OCR
-sui PDF scansionati, e per stampare le modifiche bisogna aprire la copia salvata.
+sui PDF scansionati, e le modifiche si stampano subito, senza salvare prima.
 
 ## Installazione
 
-Installer separato `PDFProCP_Setup_0.2.0.exe`: PDF Pro CP convive con PDF Reader CP
+Installer separato `PDFProCP_Setup_0.2.1.exe`: PDF Pro CP convive con PDF Reader CP
 (cartella, impostazioni e icona programma proprie; l'icona dei file PDF resta la stessa).
 L'installer aggiunge al tasto destro dei PDF la voce **«Modifica con PDF Pro CP»**
 (e la voce in «Apri con»), senza cambiare il programma predefinito.
