@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 — modifica testo esistente (2026-12-16)
+
+- Nuovo strumento «Modifica testo»: clic su una riga già presente, si corregge e
+  nella copia salvata il testo vecchio viene sostituito (oggetto PDF riscritto;
+  se la riga è spezzata in più pezzi, copertura e riscrittura sopra).
+- Icona programma ridisegnata: matita in alto a sinistra, scritta PDF ben leggibile.
+
 ## 0.1.0 — prototipo (2026-12-16)
 
 - Prima versione di PDF Pro CP, derivata da PDF Reader CP 3.16.

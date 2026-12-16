@@ -1,4 +1,4 @@
-// PDF Pro CP 0.1.0 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.2.0 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -14,7 +14,7 @@ const A4: (f32, f32) = (595.0, 842.0); // punti (1/72")
 const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // icona programma (con matita), decodificata da build.rs
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.1.0";
+const VERSION: &str = "0.2.0";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -840,6 +840,56 @@ fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDo
             let _ = a.set_contents(txt);
             let _ = a.set_creator("PDF Pro CP");
         }
+        EditKind::Replace { original, text } => {
+            // Prima si prova a sostituire il testo vero nell'oggetto PDF della riga
+            // (cosi' il vecchio testo sparisce anche da ricerca e copia).
+            let mut done = false;
+            {
+                if let Ok(page_text) = page.text() {
+                    for mut obj in page.objects().iter() {
+                        let (cur, covers) = match obj.as_text_object() {
+                            Some(t) => {
+                                let cur = page_text.for_object(t);
+                                let covers = t.bounds().map(|b| {
+                                    let (l, bo, r, to) = (b.left().value, b.bottom().value, b.right().value, b.top().value);
+                                    let ow = (r.min(e.rect[2]) - l.max(e.rect[0])).max(0.0);
+                                    let oh = (to.min(e.rect[3]) - bo.max(e.rect[1])).max(0.0);
+                                    ow * oh > 0.5 * (e.rect[2] - e.rect[0]).max(1.0) * (e.rect[3] - e.rect[1]).max(1.0)
+                                }).unwrap_or(false);
+                                (cur, covers)
+                            }
+                            None => continue,
+                        };
+                        if covers && cur.contains(original.as_str()) {
+                            if let Some(t) = obj.as_text_object_mut() {
+                                if t.set_text(cur.replacen(original.as_str(), text.as_str(), 1)).is_ok() { done = true; }
+                            }
+                            if done { break; }
+                        }
+                    }
+                }
+            }
+            if done {
+                page.regenerate_content().map_err(fail)?;
+            } else {
+                // Riga spezzata in piu' oggetti o font particolare: si copre il vecchio
+                // testo e si scrive il nuovo sopra, nella stessa posizione e dimensione.
+                let cover = PdfRect::new_from_values(e.rect[1] - 1.5, e.rect[0] - 1.5, e.rect[3] + 1.5, e.rect[2] + 1.5);
+                let mut a = page.annotations_mut().create_stamp_annotation().map_err(fail)?;
+                a.set_bounds(cover).map_err(fail)?;
+                a.objects_mut().create_path_object_rect(cover, None, None, Some(PdfColor::new(255, 255, 255, 255))).map_err(fail)?;
+                let width = (e.rect[2] - e.rect[0]).max(20.0);
+                let est = text.chars().count() as f32 * e.size * 0.52;
+                let size = if est > width { (e.size * width / est).max(5.0) } else { e.size };
+                let mut obj = PdfPageTextObject::new(doc, text, font, PdfPoints::new(size)).map_err(fail)?;
+                obj.set_fill_color(col).map_err(fail)?;
+                obj.translate(PdfPoints::new(e.rect[0]), PdfPoints::new(e.rect[1] + (e.size - size) * 0.5)).map_err(fail)?;
+                a.objects_mut().add_text_object(obj).map_err(fail)?;
+                a.set_is_printed(true).map_err(fail)?;
+                let _ = a.set_contents(text.as_str());
+                let _ = a.set_creator("PDF Pro CP");
+            }
+        }
         EditKind::Note(txt) => {
             let mut a = page.annotations_mut().create_text_annotation(txt).map_err(fail)?;
             a.set_bounds(bounds).map_err(fail)?;
@@ -902,32 +952,55 @@ fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDo
 // ---------- editor semplice (prototipo PDF Pro CP) ----------
 /// Strumento dell'editor. Le coordinate delle modifiche sono in punti PDF (origine in basso a sinistra).
 #[derive(Clone, Copy, PartialEq)]
-enum EditTool { Select, Text, Highlight, Underline, Strike, Note, Rect, Circle, Ink }
+enum EditTool { ModifyText, Select, Text, Highlight, Underline, Strike, Note, Rect, Circle, Ink }
 impl EditTool {
     fn label(self) -> &'static str {
-        match self { EditTool::Select => "Seleziona/sposta", EditTool::Text => "Testo", EditTool::Highlight => "Evidenzia",
+        match self { EditTool::ModifyText => "Modifica testo", EditTool::Select => "Seleziona/sposta", EditTool::Text => "Aggiungi testo", EditTool::Highlight => "Evidenzia",
             EditTool::Underline => "Sottolinea", EditTool::Strike => "Barra", EditTool::Note => "Nota",
             EditTool::Rect => "Rettangolo", EditTool::Circle => "Cerchio", EditTool::Ink => "Disegna" }
     }
     /// Colore proposto quando si sceglie lo strumento (poi si puo' cambiare col selettore colore).
     fn default_color(self) -> [u8; 3] {
-        match self { EditTool::Highlight => [255, 214, 0], EditTool::Note => [255, 170, 0], EditTool::Text => [0, 0, 0],
+        match self { EditTool::Highlight => [255, 214, 0], EditTool::Note => [255, 170, 0], EditTool::Text | EditTool::ModifyText => [0, 0, 0],
             EditTool::Ink => [23, 54, 93], _ => [198, 47, 47] }
     }
 }
 #[derive(Clone, PartialEq)]
-enum EditKind { Text(String), Note(String), Highlight, Underline, Strike, Rect, Circle, Ink(Vec<(f32, f32)>) }
+enum EditKind { Text(String), Note(String), Replace { original: String, text: String }, Highlight, Underline, Strike, Rect, Circle, Ink(Vec<(f32, f32)>) }
 /// Una modifica aggiunta dall'utente: non tocca il PDF originale, viene scritta solo nella copia salvata.
 #[derive(Clone)]
 struct Edit { page: usize, kind: EditKind, rect: [f32; 4], color: [u8; 3], size: f32, width: f32 } // rect = [sinistra, basso, destra, alto]
 /// Trascinamento in corso sulla pagina (nuova forma/disegno oppure spostamento di un elemento).
 struct EditDrag { doc: usize, page: usize, start: (f32, f32), cur: (f32, f32), points: Vec<(f32, f32)>, moving: Option<usize>, orig_rect: [f32; 4], orig_points: Vec<(f32, f32)> }
 /// Testo/nota in attesa di scrittura nella finestrella.
-struct PendingText { doc: usize, page: usize, rect: [f32; 4], note: bool, text: String, first: bool }
+struct PendingText { doc: usize, page: usize, rect: [f32; 4], note: bool, original: Option<String>, size: f32, text: String, first: bool }
 /// Chiusura da confermare perche' ci sono modifiche non salvate.
 #[derive(Clone, Copy, PartialEq)]
 enum ConfirmClose { Doc(usize), All, Quit }
 fn edit_rect(a: (f32, f32), b: (f32, f32)) -> [f32; 4] { [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)] }
+/// Riga di testo esistente al punto cliccato: testo, rettangolo e dimensione stimata.
+fn line_at(chars: &[TCh], x: f32, y: f32) -> Option<(String, [f32; 4], f32)> {
+    let k = hit(chars, x, y)?;
+    let base = chars[k].r;
+    if base[3] - base[1] < 0.5 { return None; }
+    let same_line = |c: &TCh| c.c != '\n' && c.c != '\r' && (c.r[3] - base[3]).abs() < 3.5 && (c.r[1] - base[1]).abs() < 3.5;
+    let mut lo = k;
+    while lo > 0 && same_line(&chars[lo - 1]) && (chars[lo].r[0] - chars[lo - 1].r[2]).abs() < 28.0 { lo -= 1; }
+    let mut hi = k;
+    while hi + 1 < chars.len() && same_line(&chars[hi + 1]) && (chars[hi + 1].r[0] - chars[hi].r[2]).abs() < 28.0 { hi += 1; }
+    let text: String = chars[lo..=hi].iter().map(|c| c.c).collect::<String>().trim().to_string();
+    if text.is_empty() { return None; }
+    let mut rect = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for c in &chars[lo..=hi] {
+        if c.r[2] - c.r[0] > 0.01 && c.r[3] - c.r[1] > 0.01 {
+            rect[0] = rect[0].min(c.r[0]); rect[1] = rect[1].min(c.r[1]);
+            rect[2] = rect[2].max(c.r[2]); rect[3] = rect[3].max(c.r[3]);
+        }
+    }
+    if rect[0] == f32::MAX { return None; }
+    let size = (rect[3] - rect[1]).clamp(6.0, 72.0);
+    Some((text, rect, size))
+}
 /// Punti di un'ellisse per disegnarla con egui (che ha solo il cerchio).
 fn ellipse_points(r: egui::Rect) -> Vec<egui::Pos2> {
     let (c, rad) = (r.center(), r.size() / 2.0);
@@ -1035,7 +1108,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: vec![], tab_drag: None, next_id: 1, quick_rect: egui::Rect::NOTHING, pwd_req: None, pwd_queue: vec![], upd: Upd::None, upd_rx: None, inst: Inst::None, inst_rx: None, drv_key: String::new(), drv_info: None, drv_sync: false, grp_use: false, grp_pages: vec![], thumb_panel, facing, thumbs: HashMap::new(), editor: false, tool: EditTool::Text, edit_color: [0, 0, 0], edit_size: 14.0, edit_width: 2.0, sel_edit: None, allow_close: false, edit_drag: None, pending_text: None, confirm_close: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: vec![], tab_drag: None, next_id: 1, quick_rect: egui::Rect::NOTHING, pwd_req: None, pwd_queue: vec![], upd: Upd::None, upd_rx: None, inst: Inst::None, inst_rx: None, drv_key: String::new(), drv_info: None, drv_sync: false, grp_use: false, grp_pages: vec![], thumb_panel, facing, thumbs: HashMap::new(), editor: false, tool: EditTool::ModifyText, edit_color: [0, 0, 0], edit_size: 14.0, edit_width: 2.0, sel_edit: None, allow_close: false, edit_drag: None, pending_text: None, confirm_close: None };
         for a in init { app.open(a); }
         app
     }
@@ -1260,7 +1333,7 @@ impl App {
                                     if note { [d.start.0, (d.start.1 - 24.0).max(0.0), (d.start.0 + 24.0).min(pw), d.start.1] }
                                     else { [d.start.0, (d.start.1 - self.edit_size * 1.6).max(0.0), (d.start.0 + 200.0).min(pw), d.start.1] }
                                 } else { r };
-                                self.pending_text = Some(PendingText { doc: i, page, rect, note, text: String::new(), first: true });
+                                self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true });
                             }
                             EditTool::Ink => {
                                 if d.points.len() > 1 {
@@ -1275,6 +1348,16 @@ impl App {
                                     let kind = match tool { EditTool::Highlight => EditKind::Highlight, EditTool::Underline => EditKind::Underline,
                                         EditTool::Strike => EditKind::Strike, EditTool::Rect => EditKind::Rect, _ => EditKind::Circle };
                                     self.add_edit(i, Edit { page, kind, rect: r, color: self.edit_color, size: self.edit_size, width: self.edit_width });
+                                }
+                            }
+                            EditTool::ModifyText => {
+                                self.ensure_chars(i, page);
+                                let found = self.docs[i].text.get(&page).and_then(|ch| line_at(ch, d.start.0, d.start.1));
+                                match found {
+                                    Some((original, rect, size)) => {
+                                        self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size, text: original, first: true });
+                                    }
+                                    None => { no_text = true; }
                                 }
                             }
                             EditTool::Select => {}
@@ -1292,7 +1375,17 @@ impl App {
                             let note = tool == EditTool::Note;
                             let rect = if note { [pt.0, (pt.1 - 24.0).max(0.0), (pt.0 + 24.0).min(pw), pt.1] }
                                 else { [pt.0, (pt.1 - self.edit_size * 1.6).max(0.0), (pt.0 + 200.0).min(pw), pt.1] };
-                            self.pending_text = Some(PendingText { doc: i, page, rect, note, text: String::new(), first: true });
+                            self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true });
+                        }
+                        EditTool::ModifyText => {
+                            self.ensure_chars(i, page);
+                            let found = self.docs[i].text.get(&page).and_then(|ch| line_at(ch, pt.0, pt.1));
+                            match found {
+                                Some((original, rect, size)) => {
+                                    self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size, text: original, first: true });
+                                }
+                                None => { no_text = true; }
+                            }
                         }
                         _ => {}
                     }
@@ -1353,6 +1446,13 @@ impl App {
                     let fs = (e.size * scale).max(6.0);
                     let galley = ui.painter().layout(txt.clone(), egui::FontId::proportional(fs), col, r.width().max(20.0));
                     ui.painter().galley(r.min, galley, col);
+                }
+                EditKind::Replace { text, .. } => {
+                    ui.painter().rect_filled(r.expand(1.5), 0.0, Color32::WHITE);
+                    let fs = (e.size * scale).max(6.0);
+                    let galley = ui.painter().layout_no_wrap(text.clone(), egui::FontId::proportional(fs), col);
+                    ui.painter().galley(egui::pos2(r.left(), r.top()), galley, col);
+                    if editor { ui.painter().rect_stroke(r.expand(2.0), 0.0, egui::Stroke::new(1.0_f32, Color32::from_rgb(23, 54, 93))); }
                 }
                 EditKind::Note(_) => {
                     ui.painter().rect_filled(r, 2.0, Color32::from_rgb(255, 214, 64));
@@ -1482,7 +1582,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("MODIFICA").strong().color(ACCENT));
-                    for t in [EditTool::Select, EditTool::Text, EditTool::Highlight, EditTool::Underline, EditTool::Strike, EditTool::Note, EditTool::Rect, EditTool::Circle, EditTool::Ink] {
+                    for t in [EditTool::ModifyText, EditTool::Select, EditTool::Text, EditTool::Highlight, EditTool::Underline, EditTool::Strike, EditTool::Note, EditTool::Rect, EditTool::Circle, EditTool::Ink] {
                         if ui.selectable_label(self.tool == t, t.label()).clicked() { self.tool = t; self.edit_color = t.default_color(); }
                     }
                     ui.separator();
@@ -1502,7 +1602,7 @@ impl App {
                     if ui.add_enabled(can_redo, Button::new("Ripristina (Ctrl+Y)")).clicked() { self.redo_edit(di); }
                     if ui.add_enabled(n_edits > 0, Button::new(RichText::new("Salva copia con modifiche… (Ctrl+S)").strong().color(Color32::WHITE)).fill(ACCENT)).clicked() { save = true; }
                     ui.label(RichText::new(format!("{n_edits} modifiche{}", if dirty { " · non salvate" } else { "" })).small());
-                    ui.label(RichText::new("L'originale non viene toccato: le modifiche vanno in una copia. Per stampare le modifiche, apri la copia salvata.").weak().small());
+                    ui.label(RichText::new("«Modifica testo»: clicca una riga già presente e riscrivila. L'originale non viene toccato: tutto va in una copia.").weak().small());
                 });
             });
         if apply_sel { self.apply_markup_to_selection(); }
@@ -1512,23 +1612,25 @@ impl App {
     fn pending_text_window(&mut self, ctx: &egui::Context) {
         let Some(mut pt) = self.pending_text.take() else { return };
         let (mut ok, mut cancel, mut open) = (false, false, true);
-        let title = if pt.note { "Nota" } else { "Testo da aggiungere" };
+        let title = if pt.note { "Nota" } else if pt.original.is_some() { "Modifica testo esistente" } else { "Testo da aggiungere" };
         egui::Window::new(title).open(&mut open).collapsible(false).resizable(false)
             .pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.screen_rect().center()).show(ctx, |ui| {
             ui.set_min_width(420.0);
-            ui.label(if pt.note { "Scrivi la nota: nel PDF comparirà come commento (icona gialla)." } else { "Scrivi il testo: comparirà sulla pagina nella posizione scelta." });
+            ui.label(if pt.note { "Scrivi la nota: nel PDF comparirà come commento (icona gialla)." } else if pt.original.is_some() { "Correggi la riga: nella copia salvata il testo vecchio viene sostituito da questo." } else { "Scrivi il testo: comparirà sulla pagina nella posizione scelta." });
             let r = ui.add(egui::TextEdit::multiline(&mut pt.text).hint_text("Scrivi qui…").desired_width(420.0).desired_rows(4));
             if pt.first { r.request_focus(); pt.first = false; }
             ui.horizontal(|ui| {
-                if ui.add(Button::new(RichText::new("Aggiungi").strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(110.0, 32.0))).clicked() { ok = true; }
+                if ui.add(Button::new(RichText::new(if pt.original.is_some() { "Sostituisci" } else { "Aggiungi" }).strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(110.0, 32.0))).clicked() { ok = true; }
                 if ui.add(Button::new("Annulla").min_size(Vec2::new(110.0, 32.0))).clicked() { cancel = true; }
             });
         });
         if ok {
             let txt = pt.text.trim().to_string();
             if !txt.is_empty() && pt.doc < self.docs.len() {
-                let kind = if pt.note { EditKind::Note(txt) } else { EditKind::Text(txt) };
-                let e = Edit { page: pt.page, kind, rect: pt.rect, color: self.edit_color, size: self.edit_size, width: self.edit_width };
+                let kind = if pt.note { EditKind::Note(txt) }
+                    else if let Some(original) = pt.original.clone() { EditKind::Replace { original, text: txt } }
+                    else { EditKind::Text(txt) };
+                let e = Edit { page: pt.page, kind, rect: pt.rect, color: self.edit_color, size: pt.size, width: self.edit_width };
                 self.add_edit(pt.doc, e);
             }
             return;
