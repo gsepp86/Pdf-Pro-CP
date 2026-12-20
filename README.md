@@ -1,5 +1,11 @@
 # PDF Pro CP
 
+## Anteprima
+
+![Schermata principale di PDF Pro CP](docs/screenshots/interfaccia.png)
+
+![Editor di PDF Pro CP: modifica testo, evidenziazioni, note e forme](docs/screenshots/editor.png)
+
 Prototipo con editor semplice, derivato da **PDF Reader CP**.
 Programma opensource progettato da **Peppe CP** con l'aiuto della IA.
 
