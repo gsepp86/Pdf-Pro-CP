@@ -1,5 +1,13 @@
 # PDF Pro CP
 
+## Anteprima
+
+![PDF Pro CP su Windows: lettura e stampa rapida](docs/screenshots/interfaccia.svg)
+
+![Editor di PDF Pro CP: modifica testo e annotazioni](docs/screenshots/editor.svg)
+
+*Anteprima grafica dell’interfaccia.*
+
 Prototipo con editor semplice, derivato da **PDF Reader CP**.
 Programma opensource progettato da **Peppe CP** con l'aiuto della IA.
 
