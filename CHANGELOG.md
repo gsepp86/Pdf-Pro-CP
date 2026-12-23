@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5 — icona definitiva (2026-12-23)
+
+- Icona come l'originale: foglio con angolo tagliato, rosso acceso, scritta PDF
+  grande e in basso, niente righe grigie e niente matita.
+- Logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra.
+
 ## 0.2.4 — logo in alto a destra, icona nitida (2026-12-23)
 
 - Logo dentro il programma: «READ & EDIT» su due righe, obliquo in alto a destra.
