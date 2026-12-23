@@ -26,8 +26,8 @@ sui PDF scansionati, e le modifiche si stampano subito, senza salvare prima.
 ## Installazione
 
 Installer separato `PDFProCP_Setup_0.2.1.exe`: PDF Pro CP convive con PDF Reader CP
-(cartella e impostazioni proprie; icona programma e file PDF standard come PDF Reader CP,
-«Read & Edit» obliquo solo nel logo dentro il programma).
+(cartella e impostazioni proprie; icona programma e file PDF semplificata e nitida come PDF Reader CP,
+«READ & EDIT» obliquo in alto a destra solo nel logo dentro il programma).
 L'installer aggiunge al tasto destro dei PDF la voce **«Modifica con PDF Pro CP»**
 (e la voce in «Apri con»), senza cambiare il programma predefinito.
 

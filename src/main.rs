@@ -1,4 +1,4 @@
-// PDF Pro CP 0.2.3 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.2.4 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -12,10 +12,10 @@ const ACCENT: Color32 = Color32::from_rgb(198, 47, 47);
 const BAR: Color32 = Color32::from_rgb(229, 231, 235);
 const A4: (f32, f32) = (595.0, 842.0); // punti (1/72")
 const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // icona standard come PDF Reader CP (barra/desktop)
-const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «Read & Edit» obliquo sulla sinistra
+const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a destra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.2.3";
+const VERSION: &str = "0.2.4";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 

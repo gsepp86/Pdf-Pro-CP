@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4 — logo in alto a destra, icona nitida (2026-12-23)
+
+- Logo dentro il programma: «READ & EDIT» su due righe, obliquo in alto a destra.
+- Icona programma/barra e file PDF ridisegnata semplice e nitida a ogni dimensione
+  (niente effetto sfocato in barra applicazioni).
+
 ## 0.2.3 — logo Read & Edit (2026-12-23)
 
 - Logo dentro il programma senza matita davanti alla scritta PDF:
