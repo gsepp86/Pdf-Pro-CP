@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 — logo Read & Edit (2026-12-23)
+
+- Logo dentro il programma senza matita davanti alla scritta PDF:
+  «Read & Edit» piccolo e obliquo sulla sinistra. Icona standard invariata.
+
 ## 0.2.2 — icona standard (2026-12-16)
 
 - Icona programma, barra e file PDF: standard semplice come PDF Reader CP

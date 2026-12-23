@@ -24,7 +24,7 @@ cargo build --release || goto fail
 copy /y vendor\pdfium.dll target\release\ >nul
 "%ISCC%" installer\installer.iss || goto fail
 echo.
-echo FATTO: dist\PDFProCP_Setup_0.2.2.exe
+echo FATTO: dist\PDFProCP_Setup_0.2.3.exe
 pause
 exit /b 0
 :findiscc
