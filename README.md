@@ -1,11 +1,5 @@
 # PDF Pro CP
 
-## Anteprima
-
-![Schermata principale di PDF Pro CP](docs/screenshots/interfaccia.png)
-
-![Editor di PDF Pro CP: modifica testo, evidenziazioni, note e forme](docs/screenshots/editor.png)
-
 Prototipo con editor semplice, derivato da **PDF Reader CP**.
 Programma opensource progettato da **Peppe CP** con l'aiuto della IA.
 
@@ -32,7 +26,8 @@ sui PDF scansionati, e le modifiche si stampano subito, senza salvare prima.
 ## Installazione
 
 Installer separato `PDFProCP_Setup_0.2.1.exe`: PDF Pro CP convive con PDF Reader CP
-(cartella, impostazioni e icona programma proprie; l'icona dei file PDF resta la stessa).
+(cartella e impostazioni proprie; icona programma e file PDF standard come PDF Reader CP,
+matita grande solo nel logo dentro il programma).
 L'installer aggiunge al tasto destro dei PDF la voce **«Modifica con PDF Pro CP»**
 (e la voce in «Apri con»), senza cambiare il programma predefinito.
 

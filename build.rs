@@ -26,9 +26,12 @@ fn decode_b64(s: &str) -> Vec<u8> {
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.png.b64");
     println!("cargo:rerun-if-changed=assets/icon.ico.b64");
+    println!("cargo:rerun-if-changed=assets/logo.png.b64");
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR");
     let png = decode_b64(include_str!("assets/icon.png.b64"));
     std::fs::write(format!("{out_dir}/icon.png"), &png).expect("icona png");
+    let logo = decode_b64(include_str!("assets/logo.png.b64"));
+    std::fs::write(format!("{out_dir}/logo.png"), &logo).expect("logo png");
     #[cfg(windows)]
     {
         let ico = decode_b64(include_str!("assets/icon.ico.b64"));

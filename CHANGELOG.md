@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 — icona standard (2026-12-16)
+
+- Icona programma, barra e file PDF: standard semplice come PDF Reader CP
+  (la matita piccola non si notava). Matita grande stilizzata, con linea disegnata,
+  solo nel logo dentro il programma aperto.
+
 ## 0.2.1 — stampa senza salvare (2026-12-16)
 
 - Le modifiche non salvate vanno in stampa (e in anteprima di stampa) senza dover

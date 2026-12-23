@@ -1,4 +1,4 @@
-# PDF Pro CP 0.2.1 — prototipo con editor
+# PDF Pro CP 0.2.2 — prototipo con editor
 
 - **Stampa senza salvare**: le modifiche si stampano subito e si vedono in anteprima,
   senza dover prima salvare la copia; anche «Salva in PDF» le include
@@ -6,8 +6,8 @@
   salvata il testo vecchio viene sostituito
 - Aggiungi testo, evidenziazione, sottolineatura, barratura, note, rettangolo,
   cerchio, disegno a mano libera; sposta/elimina, annulla/ripristina
-- Installer separato: convive con PDF Reader CP; icona programma con matita in alto
-  a sinistra e scritta PDF leggibile, icona file PDF invariata
+- Installer separato: convive con PDF Reader CP; icona standard come PDF Reader CP,
+  matita grande solo nel logo dentro il programma
 - Tasto destro su un PDF → «Modifica con PDF Pro CP»
 
 Prototipo da provare: modifica una riga alla volta, niente OCR sugli scansionati.
