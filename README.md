@@ -7,6 +7,18 @@ Lettura e stampa rapida come PDF Reader CP, più un editor per le modifiche più
 Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
 (`nome (modificato).pdf`) come annotazioni PDF standard, leggibili anche da altri programmi.
 
+## Screenshot
+
+![Interfaccia di PDF Pro CP](docs/screenshots/interfaccia.png)
+
+![Editor di PDF Pro CP](docs/screenshots/editor.png)
+
+![STAMPA TUTTO semplificata, copie a sinistra e totale fogli a destra](docs/screenshots/stampa-tutto.png)
+
+![Unione di pagine tra schede nella stampa normale, 2 su 1 orizzontale](docs/screenshots/unione-pagine-schede.png)
+
+![Ingrandimento personalizzato al 250% con pagina spostata oltre i margini](docs/screenshots/ingrandimento-250.png)
+
 ## Novità della 0.3.0
 
 - **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra.
