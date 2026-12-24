@@ -1,4 +1,7 @@
-# PDF Pro CP 0.3.0 — prototipo con editor
+# PDF Pro CP 0.4.0 — prototipo con editor
+
+## Novità della 0.4.0
+- **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive come chiudere senza salvare; nel testo multilinea dell'editor Invio va a capo e **Ctrl+Invio** conferma.
 
 ## Novità della 0.3.0
 - **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra.

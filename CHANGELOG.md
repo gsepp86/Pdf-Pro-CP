@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 — Invio, Esc e Tab nelle finestre (2026-12-24)
+
+- **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive come chiudere senza salvare; nel testo multilinea dell'editor Invio va a capo e **Ctrl+Invio** conferma.
+
 ## 0.3.0 — stampa tutto semplice, unione tra schede, condividi (2026-12-24)
 
 - **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra.

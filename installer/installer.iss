@@ -2,7 +2,7 @@
 ; PDF Pro CP (prototipo con editor): installazione separata da PDF Reader CP,
 ; icona programma con matita, icona dei file PDF invariata.
 #define AppName "PDF Pro CP"
-#define AppVer "0.3.0"
+#define AppVer "0.4.0"
 #define Exe "PDFProCP.exe"
 
 [Setup]

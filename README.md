@@ -19,6 +19,10 @@ Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
 
 ![Ingrandimento personalizzato al 250% con pagina spostata oltre i margini](docs/screenshots/ingrandimento-250.png)
 
+## Novità della 0.4.0
+
+- **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive come chiudere senza salvare; nel testo multilinea dell'editor Invio va a capo e **Ctrl+Invio** conferma.
+
 ## Novità della 0.3.0
 
 - **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra.
@@ -45,7 +49,7 @@ sui PDF scansionati, e le modifiche si stampano subito, senza salvare prima.
 
 ## Installazione
 
-Installer separato `PDFProCP_Setup_0.3.0.exe`: PDF Pro CP convive con PDF Reader CP
+Installer separato `PDFProCP_Setup_0.4.0.exe`: PDF Pro CP convive con PDF Reader CP
 (cartella e impostazioni proprie; icona programma e file PDF semplificata e nitida come PDF Reader CP,
 «READ & EDIT» obliquo in alto a sinistra solo nel logo dentro il programma).
 L'installer aggiunge al tasto destro dei PDF la voce **«Modifica con PDF Pro CP»**
