@@ -1,5 +1,13 @@
-# PDF Pro CP 0.2.5 — prototipo con editor
+# PDF Pro CP 0.3.0 — prototipo con editor
 
+## Novità della 0.3.0
+- **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra.
+- **Unione di pagine tra schede nella stampa normale**: nella finestra **Stampa** si scelgono le pagine di ogni scheda aperta (per esempio pagina 1 di un file e pagina 4 di un altro) e si possono stampare insieme (**Stampa gruppo**) oppure unire in un nuovo PDF (**Unisci in PDF**), anche con 2, 4, 6, 9 o 16 pagine per foglio. Le modifiche non salvate sono incluse.
+- **Finestra di stampa regolata sul foglio**: foglio orizzontale, finestra più larga e anteprima orizzontale e dritta con le pagine affiancate; foglio verticale come prima.
+- **Ingrandimento e riduzione personalizzati dal 10% al 400%**, con spostamento della pagina nel foglio anche fuori dai margini, per ingrandire solo la zona che serve; anche con più pagine per foglio.
+- **Condividi nel menu File**: copia il file per incollarlo in WhatsApp o in una e-mail, apre WhatsApp o la posta, copia il percorso e mostra il file nella cartella. Con modifiche non salvate viene condivisa una copia con le modifiche, mai l'originale vecchio.
+
+## Editor
 - **Stampa senza salvare**: le modifiche si stampano subito e si vedono in anteprima,
   senza dover prima salvare la copia; anche «Salva in PDF» le include
 - **Modifica testo**: clicca una riga già presente nel PDF e riscrivila; nella copia

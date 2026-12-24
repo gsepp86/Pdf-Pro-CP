@@ -7,6 +7,14 @@ Lettura e stampa rapida come PDF Reader CP, più un editor per le modifiche più
 Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
 (`nome (modificato).pdf`) come annotazioni PDF standard, leggibili anche da altri programmi.
 
+## Novità della 0.3.0
+
+- **STAMPA TUTTO più semplice**: finestra sobria con caratteri moderati; le copie che stanno per essere stampate sono in una sezione separata a sinistra e il **totale dei fogli** è in grande a destra.
+- **Unione di pagine tra schede nella stampa normale**: nella finestra **Stampa** si scelgono le pagine di ogni scheda aperta (per esempio pagina 1 di un file e pagina 4 di un altro) e si possono stampare insieme (**Stampa gruppo**) oppure unire in un nuovo PDF (**Unisci in PDF**), anche con 2, 4, 6, 9 o 16 pagine per foglio. Le modifiche non salvate sono incluse.
+- **Finestra di stampa regolata sul foglio**: foglio orizzontale, finestra più larga e anteprima orizzontale e dritta con le pagine affiancate; foglio verticale come prima.
+- **Ingrandimento e riduzione personalizzati dal 10% al 400%**, con spostamento della pagina nel foglio anche fuori dai margini, per ingrandire solo la zona che serve; anche con più pagine per foglio.
+- **Condividi nel menu File**: copia il file per incollarlo in WhatsApp o in una e-mail, apre WhatsApp o la posta, copia il percorso e mostra il file nella cartella. Con modifiche non salvate viene condivisa una copia con le modifiche, mai l'originale vecchio.
+
 ## Editor (pulsante matita in alto, oppure File > Modifica PDF)
 
 - **Modifica testo**: clicca una riga già presente e riscrivila; nella copia il testo vecchio viene sostituito
@@ -25,7 +33,7 @@ sui PDF scansionati, e le modifiche si stampano subito, senza salvare prima.
 
 ## Installazione
 
-Installer separato `PDFProCP_Setup_0.2.1.exe`: PDF Pro CP convive con PDF Reader CP
+Installer separato `PDFProCP_Setup_0.3.0.exe`: PDF Pro CP convive con PDF Reader CP
 (cartella e impostazioni proprie; icona programma e file PDF semplificata e nitida come PDF Reader CP,
 «READ & EDIT» obliquo in alto a sinistra solo nel logo dentro il programma).
 L'installer aggiunge al tasto destro dei PDF la voce **«Modifica con PDF Pro CP»**
