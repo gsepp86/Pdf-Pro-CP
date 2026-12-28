@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.3 — grassetto nella modifica e stampa compatta (2026-12-28)
+
+- «Modifica testo» copre e riscrive solo la parte cambiata della riga, con un
+  carattere simile all'originale (grassetto, corsivo, con grazie, larghezza fissa):
+  il resto della riga, grassetto compreso, resta quello originale.
+- Finestra di stampa più compatta: unione schede, poster, colore e salva in PDF
+  stanno in «Impostazioni extra» a tendina; anteprima orizzontale meno larga.
+
 ## 0.5.2 — numeri fogli anteprima più grandi (2026-12-28)
 
 - L'area dei numeri dei fogli in anteprima di stampa usa tutto lo spazio fino in

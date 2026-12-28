@@ -1,4 +1,4 @@
-// PDF Pro CP 0.5.2 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.5.3 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -15,7 +15,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.5.2";
+const VERSION: &str = "0.5.3";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -1092,7 +1092,91 @@ mod spool {
 
 /// Scrive una modifica come annotazione PDF standard nella pagina della copia.
 /// Nota: PdfRect::new_from_values prende (basso, sinistra, alto, destra).
-fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDocument, font: PdfFontToken, e: &Edit) -> Result<(), String> {
+/// Copre e riscrive SOLO la parte cambiata della riga, con un carattere simile
+/// all'originale (grassetto, corsivo, con grazie o a larghezza fissa).
+fn replace_changed_span(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDocument, fonts: &[PdfFontToken; 12], e: &Edit, original: &str, text: &str) -> Result<(), String> {
+    let fail = |x: PdfiumError| format!("{x}");
+    let oc: Vec<char> = original.chars().collect();
+    let nc: Vec<char> = text.chars().collect();
+    let mut pre = 0;
+    while pre < oc.len().min(nc.len()) && oc[pre] == nc[pre] { pre += 1; }
+    let mut suf = 0;
+    while suf < (oc.len() - pre).min(nc.len() - pre) && oc[oc.len() - 1 - suf] == nc[nc.len() - 1 - suf] { suf += 1; }
+    let mid: String = nc[pre..nc.len() - suf].iter().collect();
+    // caratteri della riga con le loro posizioni
+    let bounds = PdfRect::new_from_values(e.rect[1] - 2.0, e.rect[0] - 2.0, e.rect[3] + 2.0, e.rect[2] + 2.0);
+    let mut items: Vec<(char, [f32; 4])> = {
+        let page_text = page.text().map_err(fail)?;
+        let chars = page_text.chars_inside_rect(bounds).map_err(fail)?;
+        chars.iter().map(|ch| {
+            (ch.unicode_char().unwrap_or(' '), ch.loose_bounds().map(|b| [b.left().value, b.bottom().value, b.right().value, b.top().value]).unwrap_or([0.0; 4]))
+        }).filter(|(_, r)| r[2] - r[0] > 0.01).collect()
+    };
+    items.sort_by(|a, b| a.1[0].partial_cmp(&b.1[0]).unwrap_or(std::cmp::Ordering::Equal));
+    let joined: String = items.iter().map(|x| x.0).collect();
+    // allinea original nella riga (tollerando spazi doppi/mancanti)
+    let norm = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    if norm(&joined) != norm(original) && !norm(&joined).contains(&norm(original)) { return Err("riga non allineata".into()); }
+    let pos_of = |idx: usize, items: &[(char, [f32; 4])]| -> Option<(f32, f32)> {
+        // posizione x del carattere numero idx di original (contando solo non-spazi se serve)
+        let mut count = 0usize;
+        for (c, r) in items {
+            if count == idx { return Some((r[0], r[2])); }
+            count += 1;
+            let _ = c;
+        }
+        items.last().map(|(_, r)| (r[2], r[2]))
+    };
+    let (x0, _) = pos_of(pre, &items).ok_or("inizio")?;
+    let x1 = if suf > 0 { pos_of(oc.len() - suf, &items).map(|v| v.0).unwrap_or(e.rect[2]) } else { e.rect[2] };
+    // stile dal carattere originale sotto la parte cambiata
+    let cx = (x0 + x1.max(x0 + 1.0)) / 2.0;
+    let cy = (e.rect[1] + e.rect[3]) / 2.0;
+    let mut style = 0usize;
+    let mut size = e.size;
+    for obj in page.objects().iter() {
+        if let Some(t) = obj.as_text_object() {
+            if let Ok(b) = t.bounds() {
+                if cx >= b.left().value - 2.0 && cx <= b.right().value + 2.0 && cy >= b.bottom().value - 2.0 && cy <= b.top().value + 2.0 {
+                    let f = t.font();
+                    let name = f.name().to_lowercase();
+                    let bold = name.contains("bold") || name.contains("black") || name.contains("semibold") || matches!(f.weight(), Ok(PdfFontWeight::Weight700Bold) | Ok(PdfFontWeight::Weight800) | Ok(PdfFontWeight::Weight900));
+                    let italic = name.contains("italic") || name.contains("oblique") || f.is_italic();
+                    let base = if f.is_fixed_pitch() || name.contains("courier") || name.contains("mono") { 8 }
+                        else if f.is_serif() || name.contains("times") || name.contains("georgia") || name.contains("garamond") { 4 } else { 0 };
+                    style = base + if bold && italic { 3 } else if bold { 1 } else if italic { 2 } else { 0 };
+                    size = t.scaled_font_size().value.max(5.0);
+                    break;
+                }
+            }
+        }
+    }
+    let cover = PdfRect::new_from_values(e.rect[1] - 1.5, x0 - 1.0, e.rect[3] + 1.5, x1 + 1.0);
+    let mut a = page.annotations_mut().create_stamp_annotation().map_err(fail)?;
+    a.set_bounds(cover).map_err(fail)?;
+    a.objects_mut().create_path_object_rect(cover, None, None, Some(PdfColor::new(255, 255, 255, 255))).map_err(fail)?;
+    if !mid.trim().is_empty() {
+        let gap = (x1 - x0).max(10.0);
+        let est = mid.chars().count() as f32 * size * 0.52;
+        let sz = if suf > 0 && est > gap { (size * gap / est).max(5.0) } else { size };
+        let mut obj = PdfPageTextObject::new(doc, &mid, fonts[style], PdfPoints::new(sz)).map_err(fail)?;
+        obj.set_fill_color(PdfColor::new(e.color[0], e.color[1], e.color[2], 255)).map_err(fail)?;
+        obj.translate(PdfPoints::new(x0), PdfPoints::new(e.rect[1] + (e.rect[3] - e.rect[1] - sz) * 0.22)).map_err(fail)?;
+        a.objects_mut().add_text_object(obj).map_err(fail)?;
+    }
+    a.set_is_printed(true).map_err(fail)?;
+    let _ = a.set_contents(text);
+    let _ = a.set_creator("PDF Pro CP");
+    Ok(())
+}
+fn edit_fonts(doc: &mut PdfDocument) -> [PdfFontToken; 12] {
+    let f = doc.fonts_mut();
+    [f.helvetica(), f.helvetica_bold(), f.helvetica_oblique(), f.helvetica_bold_oblique(),
+     f.times_roman(), f.times_bold(), f.times_italic(), f.times_bold_italic(),
+     f.courier(), f.courier_bold(), f.courier_oblique(), f.courier_bold_oblique()]
+}
+fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDocument, fonts: [PdfFontToken; 12], e: &Edit) -> Result<(), String> {
+    let font = fonts[0];
     let col = PdfColor::new(e.color[0], e.color[1], e.color[2], 255);
     let bounds = PdfRect::new_from_values(e.rect[1], e.rect[0], e.rect[3], e.rect[2]);
     let fail = |x: PdfiumError| format!("Scrittura della modifica non riuscita: {x}");
@@ -1162,6 +1246,9 @@ fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDo
             }
             if done {
                 page.regenerate_content().map_err(fail)?;
+            } else if replace_changed_span(page, doc, &fonts, e, original, text).is_ok() {
+                // Solo la parte cambiata e' stata coperta e riscritta con carattere
+                // simile (grassetto/corsivo/serif): il resto della riga resta originale.
             } else {
                 // Riga spezzata in piu' oggetti o font particolare: si copre il vecchio
                 // testo e si scrive il nuovo sopra, nella stessa posizione e dimensione.
@@ -2456,7 +2543,7 @@ impl App {
         let mut dest = self.pdfium.create_new_pdf().map_err(|e| format!("Creazione del PDF non riuscita: {e}"))?;
         dest.pages_mut().copy_page_range_from_document(&d.pdf, 0..=(d.sizes.len() - 1) as u16, 0)
             .map_err(|e| format!("Copia delle pagine non riuscita: {e}"))?;
-        let font = dest.fonts_mut().helvetica();
+        let font = edit_fonts(&mut dest);
         for e in &d.edits {
             let mut page = dest.pages().get(e.page as u16).map_err(|x| format!("Pagina {} non raggiungibile: {x}", e.page + 1))?;
             apply_edit_annotation(&mut page, &dest, font, e)?;
@@ -2626,7 +2713,7 @@ impl App {
             else { for &p in &pages { for _ in 0..c { jobs.push((d, p)); } } }
         }
         if jobs.is_empty() { return Err("Nessuna pagina da salvare con l'intervallo scelto".into()); }
-        let font = dest.fonts_mut().helvetica();
+        let font = edit_fonts(&mut dest);
         for (d, p) in &jobs {
             let at = dest.pages().len();
             dest.pages_mut().copy_page_range_from_document(&d.pdf, *p as u16..=*p as u16, at)
@@ -2684,7 +2771,7 @@ impl App {
         let order: Vec<usize> = if st.collate { (0..c).flat_map(|_| 0..items.len()).collect() }
             else { (0..items.len()).flat_map(|i| std::iter::repeat(i).take(c)).collect() };
         if order.is_empty() { return Err("Nessuna pagina da unire".into()); }
-            let font = dest.fonts_mut().helvetica();
+            let font = edit_fonts(&mut dest);
         for &k in &order {
             let (id, p) = items[k];
             let Some(d) = self.docs.iter().find(|d| d.id == id) else { continue };
@@ -3361,7 +3448,7 @@ impl App {
             else { (self.paper.0.min(self.paper.1), self.paper.0.max(self.paper.1)) };
         let scr = ctx.screen_rect();
         let (box_w, box_h) = if disp_land {
-            ((scr.width() - 530.0).clamp(320.0, 580.0), (scr.height() - 330.0).clamp(240.0, 430.0))
+            ((scr.width() - 530.0).clamp(300.0, 460.0), (scr.height() - 330.0).clamp(220.0, 340.0))
         } else {
             ((scr.width() - 530.0).clamp(220.0, 300.0), 360.0)
         };
@@ -3538,6 +3625,8 @@ impl App {
                                 ui.checkbox(&mut self.draft.center, "Centra").on_hover_text("Centra automaticamente la pagina sul foglio");
                             });
                         });
+                        egui::CollapsingHeader::new(RichText::new(tr(self.st.lang, "Impostazioni extra (unione schede, poster, colore, salva in PDF)", "Extra settings (merge tabs, poster, color, save as PDF)")).strong().color(ACCENT))
+                            .id_salt("print_extra").default_open(self.grp_use || self.draft.poster >= 2).show(ui, |ui| {
                         if !self.pa_mode {
                         ui.group(|ui| {
                             ui.set_min_width(410.0);
@@ -3625,6 +3714,7 @@ impl App {
                             } else {
                                 "Immagine: usa scala, colore, luminosità, contrasto, colori e inversione della stampa."
                             }).weak().small());
+                        });
                         });
                         ui.label(RichText::new("Le impostazioni valgono anche per «Stampa subito» e «Salva in PDF…».").weak().small());
                     });
