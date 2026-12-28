@@ -1,4 +1,4 @@
-// PDF Pro CP 0.5.3 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.5.4 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -15,7 +15,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.5.3";
+const VERSION: &str = "0.5.4";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -1134,19 +1134,26 @@ fn replace_changed_span(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDoc
     let cy = (e.rect[1] + e.rect[3]) / 2.0;
     let mut style = 0usize;
     let mut size = e.size;
+    let mut best_area = 0.0f32;
     for obj in page.objects().iter() {
         if let Some(t) = obj.as_text_object() {
             if let Ok(b) = t.bounds() {
-                if cx >= b.left().value - 2.0 && cx <= b.right().value + 2.0 && cy >= b.bottom().value - 2.0 && cy <= b.top().value + 2.0 {
+                let ow = (b.right().value.min(x1.max(x0 + 1.0)) - b.left().value.max(x0)).max(0.0);
+                let oh = (b.top().value.min(e.rect[3]) - b.bottom().value.max(e.rect[1])).max(0.0);
+                let area = ow * oh;
+                let _ = (cx, cy);
+                if area > best_area {
+                    best_area = area;
                     let f = t.font();
-                    let name = f.name().to_lowercase();
-                    let bold = name.contains("bold") || name.contains("black") || name.contains("semibold") || matches!(f.weight(), Ok(PdfFontWeight::Weight700Bold) | Ok(PdfFontWeight::Weight800) | Ok(PdfFontWeight::Weight900));
+                    let name = format!("{} {}", f.name(), f.family()).to_lowercase();
+                    let bold = ["bold", "black", "semibold", "demi", "heavy", "extrabold", "-bd", "bdmt"].iter().any(|k| name.contains(k))
+                        || f.is_bold_reenforced()
+                        || matches!(f.weight(), Ok(PdfFontWeight::Weight600) | Ok(PdfFontWeight::Weight700Bold) | Ok(PdfFontWeight::Weight800) | Ok(PdfFontWeight::Weight900));
                     let italic = name.contains("italic") || name.contains("oblique") || f.is_italic();
                     let base = if f.is_fixed_pitch() || name.contains("courier") || name.contains("mono") { 8 }
                         else if f.is_serif() || name.contains("times") || name.contains("georgia") || name.contains("garamond") { 4 } else { 0 };
                     style = base + if bold && italic { 3 } else if bold { 1 } else if italic { 2 } else { 0 };
                     size = t.scaled_font_size().value.max(5.0);
-                    break;
                 }
             }
         }
@@ -2164,12 +2171,29 @@ impl App {
                     let galley = ui.painter().layout(txt.clone(), egui::FontId::proportional(fs), col, r.width().max(20.0));
                     ui.painter().galley(r.min, galley, col);
                 }
-                EditKind::Replace { text, .. } => {
-                    ui.painter().rect_filled(r.expand(1.5), 0.0, Color32::WHITE);
-                    let fs = (e.size * scale).max(6.0);
-                    let galley = ui.painter().layout_no_wrap(text.clone(), egui::FontId::proportional(fs), col);
-                    ui.painter().galley(egui::pos2(r.left(), r.top()), galley, col);
-                    if editor { ui.painter().rect_stroke(r.expand(2.0), 0.0, egui::Stroke::new(1.0_f32, Color32::from_rgb(23, 54, 93))); }
+                EditKind::Replace { original, text } => {
+                    // anteprima fedele: si copre solo la parte cambiata, il resto
+                    // della riga (grassetto compreso) resta quello originale
+                    let oc: Vec<char> = original.chars().collect();
+                    let nc: Vec<char> = text.chars().collect();
+                    let mut pre = 0;
+                    while pre < oc.len().min(nc.len()) && oc[pre] == nc[pre] { pre += 1; }
+                    let mut suf = 0;
+                    while suf < (oc.len() - pre).min(nc.len() - pre) && oc[oc.len() - 1 - suf] == nc[nc.len() - 1 - suf] { suf += 1; }
+                    let mid: String = nc[pre..nc.len() - suf].iter().collect();
+                    let total = oc.len().max(1) as f32;
+                    let x0 = r.left() + r.width() * pre as f32 / total;
+                    let x1 = r.left() + r.width() * (oc.len() - suf) as f32 / total;
+                    let cover = egui::Rect::from_min_max(egui::pos2(x0 - 1.0, r.top() - 1.5), egui::pos2(x1.max(x0 + 2.0) + 1.0, r.bottom() + 1.5));
+                    ui.painter().rect_filled(cover, 0.0, Color32::WHITE);
+                    if !mid.trim().is_empty() {
+                        let fs = (e.size * scale).max(6.0);
+                        let galley = ui.painter().layout_no_wrap(mid, egui::FontId::proportional(fs), col);
+                        // doppio passaggio leggermente spostato: simula il grassetto originale
+                        ui.painter().galley(egui::pos2(x0, r.top()), galley.clone(), col);
+                        ui.painter().galley(egui::pos2(x0 + (fs * 0.045).max(0.5), r.top()), galley, col);
+                    }
+                    if editor { ui.painter().rect_stroke(cover.expand(1.0), 0.0, egui::Stroke::new(1.0_f32, Color32::from_rgb(23, 54, 93))); }
                 }
                 EditKind::ReplacePara { text } => {
                     ui.painter().rect_filled(r.expand(1.5), 0.0, Color32::WHITE);
@@ -3448,7 +3472,7 @@ impl App {
             else { (self.paper.0.min(self.paper.1), self.paper.0.max(self.paper.1)) };
         let scr = ctx.screen_rect();
         let (box_w, box_h) = if disp_land {
-            ((scr.width() - 530.0).clamp(300.0, 460.0), (scr.height() - 330.0).clamp(220.0, 340.0))
+            ((scr.width() - 530.0).clamp(260.0, 380.0), (scr.height() - 330.0).clamp(180.0, 280.0))
         } else {
             ((scr.width() - 530.0).clamp(220.0, 300.0), 360.0)
         };

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.4 — anteprima modifica fedele, orizzontale più piccola (2026-12-28)
+
+- L'anteprima della modifica copre solo la parte cambiata (prima ridisegnava
+  tutto il rigo in normale, facendo sembrare perso il grassetto) e la mostra
+  in grassetto; rilevamento del grassetto originale rafforzato.
+- Anteprima di stampa orizzontale più piccola.
+
 ## 0.5.3 — grassetto nella modifica e stampa compatta (2026-12-28)
 
 - «Modifica testo» copre e riscrive solo la parte cambiata della riga, con un
