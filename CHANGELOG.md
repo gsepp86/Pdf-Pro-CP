@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1 — campi a tendina nei moduli (2026-12-28)
+
+- La scelta nei campi a tendina (combo/list) dei moduli viene scritta nel campo vero del PDF, leggibile anche dai sistemi automatici come con Adobe.
+
 ## 1.2.0 — compilazione moduli PDF (2026-12-28)
 
 Salto di versione deciso da Jos: base solida, molte funzioni già utilizzabili (lettura, stampa, editor, firma, timbri, lettura ebook, moduli), anche se la modifica del testo esistente non è ancora perfetta.

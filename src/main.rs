@@ -1,4 +1,4 @@
-// PDF Pro CP 1.2.0 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 1.2.1 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -15,7 +15,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "1.2.0";
+const VERSION: &str = "1.2.1";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -1584,7 +1584,7 @@ fn edit_contains(e: &Edit, x: f32, y: f32) -> bool {
 #[derive(Clone, Copy, PartialEq)]
 enum FormKind { Text, Check, Radio, Choice }
 #[derive(Clone)]
-struct FormField { page: usize, rect: [f32; 4], kind: FormKind, value: String, checked: bool, options: Vec<String> }
+struct FormField { page: usize, rect: [f32; 4], kind: FormKind, value: String, checked: bool, options: Vec<String>, name: String }
 fn load_form_fields(pdf: &PdfDocument) -> Vec<FormField> {
     let mut out = Vec::new();
     for p in 0..pdf.pages().len() {
@@ -1604,7 +1604,7 @@ fn load_form_fields(pdf: &PdfDocument) -> Vec<FormField> {
                     f.as_list_box_field().map(|c| c.options().iter().filter_map(|o| o.label().cloned()).collect()).unwrap_or_default()),
                 _ => continue,
             };
-            out.push(FormField { page: p as usize, rect, kind, value, checked, options });
+            out.push(FormField { page: p as usize, rect, kind, value, checked, options, name: f.name().unwrap_or_default() });
         }
     }
     out
@@ -1628,8 +1628,112 @@ fn apply_form_value(pdf: &mut PdfDocument, fld: &FormField) {
         }
     }
 }
+/// Scrive i valori combo/list nel campo vero (/V e /I) con un aggiornamento
+/// incrementale sul file salvato: pdfium-render non ha un setter per questi
+/// campi, ma cosi' il valore e' leggibile anche dai sistemi automatici, come
+/// con Adobe. Imposta anche NeedAppearances per rigenerare l'aspetto.
+fn write_choice_values(path: &std::path::Path, fields: &[FormField]) -> Result<usize, String> {
+    let choices: Vec<&FormField> = fields.iter().filter(|f| f.kind == FormKind::Choice && !f.value.trim().is_empty() && !f.name.is_empty()).collect();
+    if choices.is_empty() { return Ok(0); }
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&data).into_owned();
+    // oggetti indiretti non compressi: "N G obj ... endobj"
+    let mut objects: Vec<(u32, u32, String)> = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
+            let num: u32 = text[start..i].parse().unwrap_or(0);
+            let save = i;
+            while i < bytes.len() && bytes[i] == b' ' { i += 1; }
+            let gstart = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
+            if gstart < i && text[i..].starts_with(" obj") {
+                let gen: u32 = text[gstart..i].parse().unwrap_or(0);
+                let body_start = i + 4;
+                if let Some(end) = text[body_start..].find("endobj") {
+                    let body = &text[body_start..body_start + end];
+                    if !body.contains("stream") { objects.push((num, gen, body.trim().to_string())); }
+                    i = body_start + end + 6;
+                    continue;
+                }
+            }
+            i = save.max(start + 1);
+        } else { i += 1; }
+    }
+    fn pdf_escape(s: &str) -> String { s.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)") }
+    fn strip_key(dict: &str, key: &str) -> String {
+        // rimuove "/V (...)" "/V <..>" "/V [..]" "/I [..]" semplici
+        let mut out = dict.to_string();
+        loop {
+            let Some(pos) = out.find(key) else { break };
+            let after = &out[pos + key.len()..];
+            if !after.starts_with([' ', '\t', '\n', '\r', '(', '<', '[']) { break; }
+            let mut j = pos + key.len();
+            let b = out.as_bytes();
+            while j < b.len() && b[j].is_ascii_whitespace() { j += 1; }
+            if j >= b.len() { break; }
+            let end = match b[j] {
+                b'(' => { let mut d = 0i32; let mut k = j; while k < b.len() { match b[k] { b'\\' => k += 1, b'(' => d += 1, b')' => { d -= 1; if d == 0 { break; } } _ => {} } k += 1; } (k + 1).min(b.len()) }
+                b'<' if b.get(j + 1) == Some(&b'<') => break,
+                b'<' => out[j..].find('>').map(|p| j + p + 1).unwrap_or(b.len()),
+                b'[' => out[j..].find(']').map(|p| j + p + 1).unwrap_or(b.len()),
+                _ => { let mut k = j; while k < b.len() && !b[k].is_ascii_whitespace() && b[k] != b'/' && b[k] != b'>' { k += 1; } k }
+            };
+            out.replace_range(pos..end, "");
+        }
+        out
+    }
+    let mut updated: Vec<(u32, u32, String)> = Vec::new();
+    for fld in &choices {
+        let needle = format!("/T ({})", pdf_escape(&fld.name));
+        let needle_hex = format!("/T <{}>", [0xFEu8,0xFF].into_iter().chain(fld.name.encode_utf16().flat_map(|u| u.to_be_bytes())).map(|b| format!("{b:02X}")).collect::<String>());
+        let needle2 = format!("/T({})", pdf_escape(&fld.name));
+        let Some((num, gen, body)) = objects.iter().rev().find(|(_, _, b)| (b.contains("/FT /Ch") || b.contains("/FT/Ch")) && (b.contains(&needle) || b.contains(&needle2) || b.contains(&needle_hex.to_lowercase()) || b.contains(&needle_hex))) else { continue };
+        let mut dict = strip_key(&strip_key(body, "/V"), "/I");
+        let idx = fld.options.iter().position(|o| o == &fld.value);
+        let insert = match idx { Some(ix) => format!(" /V ({}) /I [{ix}] ", pdf_escape(&fld.value)), None => format!(" /V ({}) ", pdf_escape(&fld.value)) };
+        if let Some(pos) = dict.rfind(">>") { dict.insert_str(pos, &insert); } else { continue; }
+        updated.retain(|(n, _, _)| n != num);
+        updated.push((*num, *gen, dict));
+    }
+    if updated.is_empty() { return Err("campo a tendina non trovato nel file salvato".into()); }
+    // NeedAppearances true nell'AcroForm (catalogo o oggetto AcroForm)
+    if let Some((num, gen, body)) = objects.iter().rev().find(|(_, _, b)| b.contains("/AcroForm")).cloned() {
+        if !updated.iter().any(|(n, _, _)| *n == num) {
+            let mut dict = body.clone();
+            if dict.contains("/NeedAppearances") {
+                dict = dict.replace("/NeedAppearances false", "/NeedAppearances true");
+            } else if let Some(pos) = dict.find("/AcroForm") {
+                if let Some(open) = dict[pos..].find("<<") { dict.insert_str(pos + open + 2, " /NeedAppearances true "); }
+            }
+            if dict != body { updated.push((num, gen, dict)); }
+        }
+    }
+    let prev: usize = text.rsplit("startxref").next().and_then(|s| s.split_whitespace().next()).and_then(|s| s.parse().ok()).ok_or("startxref non trovato")?;
+    let root = text.rsplit("/Root").next().and_then(|s| { let mut it = s.split_whitespace(); Some(format!("{} {} R", it.next()?, it.next()?)) }).ok_or("Root non trovato")?;
+    let size = text.rsplit("/Size").next().and_then(|s| s.split_whitespace().next()).and_then(|s| s.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<u32>().ok()).unwrap_or(0).max(updated.iter().map(|(n, _, _)| n + 1).max().unwrap_or(0));
+    let mut out = data.clone();
+    if !out.ends_with(b"\n") { out.push(b'\n'); }
+    let mut offsets: Vec<(u32, u32, usize)> = Vec::new();
+    for (num, gen, body) in &updated {
+        offsets.push((*num, *gen, out.len()));
+        out.extend_from_slice(format!("{num} {gen} obj\n{body}\nendobj\n").as_bytes());
+    }
+    let xref = out.len();
+    offsets.sort();
+    out.extend_from_slice(b"xref\n");
+    for (num, gen, off) in &offsets {
+        out.extend_from_slice(format!("{num} 1\n{off:010} {gen:05} n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {size} /Root {root} /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+    std::fs::write(path, out).map_err(|e| e.to_string())?;
+    Ok(choices.len())
+}
 /// Materializza i valori compilati come testo/X su una pagina copiata (stampa su PDF/copia con modifiche).
-fn stamp_form_values(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDocument, font: PdfFontToken, fields: &[FormField], page_idx: usize) {
+fn stamp_form_values(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDocument, font: PdfFontToken, fields: &[FormField], page_idx: usize, skip_choice: bool) {
     for fld in fields.iter().filter(|f| f.page == page_idx) {
         let bounds = PdfRect::new_from_values(fld.rect[1], fld.rect[0], fld.rect[3], fld.rect[2]);
         if matches!(fld.kind, FormKind::Check | FormKind::Radio) {
@@ -1646,7 +1750,7 @@ fn stamp_form_values(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDocume
                     PdfColor::new(0, 0, 0, 255), PdfPoints::new(1.8));
                 let _ = a.set_is_printed(true);
             }
-        } else if !fld.value.trim().is_empty() {
+        } else if !fld.value.trim().is_empty() && !(skip_choice && fld.kind == FormKind::Choice) {
             if let Ok(mut a) = page.annotations_mut().create_stamp_annotation() {
                 let _ = a.set_bounds(bounds);
                 let size = ((fld.rect[3] - fld.rect[1]) * 0.62).clamp(7.0, 14.0);
@@ -2679,7 +2783,8 @@ impl App {
     }
     /// Copia in memoria del documento con le modifiche applicate: serve per stampare
     /// (e vedere in anteprima) senza dover prima salvare la copia su file.
-    fn build_edited_doc(&self, di: usize) -> Result<PdfDocument<'static>, String> {
+    fn build_edited_doc(&self, di: usize) -> Result<PdfDocument<'static>, String> { self.build_edited_doc_ex(di, false) }
+    fn build_edited_doc_ex(&self, di: usize, skip_choice_stamp: bool) -> Result<PdfDocument<'static>, String> {
         let d = self.docs.get(di).ok_or("Documento non trovato")?;
         let mut dest = self.pdfium.create_new_pdf().map_err(|e| format!("Creazione del PDF non riuscita: {e}"))?;
         dest.pages_mut().copy_page_range_from_document(&d.pdf, 0..=(d.sizes.len() - 1) as u16, 0)
@@ -2692,7 +2797,7 @@ impl App {
         if d.form_dirty {
             for p in 0..d.sizes.len() {
                 if let Ok(mut page) = dest.pages().get(p as u16) {
-                    stamp_form_values(&mut page, &dest, font[0], &d.form, p);
+                    stamp_form_values(&mut page, &dest, font[0], &d.form, p, skip_choice_stamp);
                 }
             }
         }
@@ -2734,14 +2839,20 @@ impl App {
                 // solo moduli: salvataggio vero dei campi AcroForm
                 let tmp = path.with_extension("pdf.tmp");
                 self.docs[di].pdf.save_to_file(&tmp).map_err(|e| format!("Non riesco a scrivere «{}»: {e}", tmp.display()))?;
+                let _ = write_choice_values(&tmp, &self.docs[di].form);
                 if path.exists() { let _ = std::fs::remove_file(&path); }
                 std::fs::rename(&tmp, &path).map_err(|e| format!("Non riesco a completare il salvataggio di «{}»: {e}", path.display()))?;
                 return Ok(());
             }
-            let dest = self.build_edited_doc(di)?;
+            let dest = self.build_edited_doc_ex(di, true)?;
             // scrittura su file temporaneo e poi rinomina: niente copie a meta'
             let tmp = path.with_extension("pdf.tmp");
             dest.save_to_file(&tmp).map_err(|e| format!("Non riesco a scrivere «{}»: {e}", tmp.display()))?;
+            if write_choice_values(&tmp, &self.docs[di].form).is_err() {
+                // campo a tendina non scrivibile nel campo vero: ripiego sul valore scritto in pagina
+                let dest2 = self.build_edited_doc(di)?;
+                dest2.save_to_file(&tmp).map_err(|e| format!("Non riesco a scrivere «{}»: {e}", tmp.display()))?;
+            }
             if path.exists() { let _ = std::fs::remove_file(&path); }
             std::fs::rename(&tmp, &path).map_err(|e| format!("Non riesco a completare il salvataggio di «{}»: {e}", path.display()))?;
             Ok(())
