@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2 — numeri fogli anteprima più grandi (2026-12-28)
+
+- L'area dei numeri dei fogli in anteprima di stampa usa tutto lo spazio fino in
+  fondo alla finestra; sotto, il totale dei fogli è scritto più grande.
+
 ## 0.5.1 — correzione Modifica testo (2026-12-28)
 
 - «Modifica testo» torna a correggere la riga cliccata con il carattere originale;

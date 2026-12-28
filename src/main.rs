@@ -1,4 +1,4 @@
-// PDF Pro CP 0.5.1 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.5.2 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -15,7 +15,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.5.1";
+const VERSION: &str = "0.5.2";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -3667,7 +3667,7 @@ impl App {
                         }
                         ui.painter().rect_stroke(rect, 0.0, (1.0, Color32::GRAY));
                         ui.label(RichText::new(if self.st.lang == Lang::En { format!("Sheets: {sheets} in total - tap a number for its preview") } else { format!("Fogli: {sheets} in tutto - tocca un numero per la sua anteprima") }).small().strong());
-                        egui::ScrollArea::vertical().id_salt("sheet_numbers").max_height(118.0).auto_shrink([false, true]).show(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt("sheet_numbers").max_height((ui.available_height() - 64.0).clamp(118.0, 460.0)).auto_shrink([false, true]).show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 for p in 0..sheets { if ui.selectable_label(prev == p, (p + 1).to_string()).clicked() { self.prev = p; } }
                             });
@@ -3676,7 +3676,7 @@ impl App {
                             let (r, c) = list.get(prev).and_then(|s| s.tile).unwrap_or((0, 0));
                             ui.label(format!("Foglio {} di {} · poster {}×{} · riquadro {}, {}", prev + 1, sheets.max(1), self.draft.poster, self.draft.poster, r + 1, c + 1));
                         } else {
-                            ui.label(if self.st.lang == Lang::En { format!("Sheet {} of {} - {} page(s) per sheet", prev + 1, sheets.max(1), nup) } else { format!("Foglio {} di {} · {} pag. per foglio", prev + 1, sheets.max(1), nup) });
+                            ui.label(RichText::new(if self.st.lang == Lang::En { format!("Total: {} sheets - sheet {} of {} - {} page(s) per sheet", sheets.max(1), prev + 1, sheets.max(1), nup) } else { format!("Totale: {} fogli · foglio {} di {} · {} pag. per foglio", sheets.max(1), prev + 1, sheets.max(1), nup) }).size(16.0).strong());
                         }
                         if grp_on {
                             ui.label(RichText::new(format!("Gruppo: {} pagine da {} schede", g_items.len(),
