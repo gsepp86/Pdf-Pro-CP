@@ -1,4 +1,4 @@
-// PDF Pro CP 0.4.0 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.5.0 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -15,7 +15,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.4.0";
+const VERSION: &str = "0.5.0";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -1181,6 +1181,84 @@ fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDo
                 let _ = a.set_creator("PDF Pro CP");
             }
         }
+        EditKind::ReplacePara { text } => {
+            // Paragrafo riscritto come casella di testo: si copre il vecchio e si scrive
+            // il nuovo a capo automatico dentro lo stesso rettangolo.
+            let cover = PdfRect::new_from_values(e.rect[1] - 2.0, e.rect[0] - 2.0, e.rect[3] + 2.0, e.rect[2] + 2.0);
+            let mut a = page.annotations_mut().create_stamp_annotation().map_err(fail)?;
+            a.set_bounds(cover).map_err(fail)?;
+            a.objects_mut().create_path_object_rect(cover, None, None, Some(PdfColor::new(255, 255, 255, 255))).map_err(fail)?;
+            let width = (e.rect[2] - e.rect[0]).max(20.0);
+            let cpl = ((width / (e.size * 0.52)) as usize).max(8);
+            let mut lines: Vec<String> = Vec::new();
+            for raw in text.lines() {
+                let mut cur = String::new();
+                for word in raw.split_whitespace() {
+                    if !cur.is_empty() && cur.chars().count() + 1 + word.chars().count() > cpl { lines.push(std::mem::take(&mut cur)); }
+                    if !cur.is_empty() { cur.push(' '); }
+                    cur.push_str(word);
+                }
+                lines.push(cur);
+            }
+            for (k, line) in lines.iter().enumerate() {
+                if line.is_empty() { continue; }
+                let y = e.rect[3] - e.size - k as f32 * e.size * 1.3;
+                if y < e.rect[1] - e.size { break; }
+                let mut obj = PdfPageTextObject::new(doc, line, font, PdfPoints::new(e.size)).map_err(fail)?;
+                obj.set_fill_color(col).map_err(fail)?;
+                obj.translate(PdfPoints::new(e.rect[0]), PdfPoints::new(y)).map_err(fail)?;
+                a.objects_mut().add_text_object(obj).map_err(fail)?;
+            }
+            a.set_is_printed(true).map_err(fail)?;
+            let _ = a.set_contents(text.as_str());
+            let _ = a.set_creator("PDF Pro CP");
+        }
+        EditKind::Stamp(txt) => {
+            let mut a = page.annotations_mut().create_stamp_annotation().map_err(fail)?;
+            a.set_bounds(bounds).map_err(fail)?;
+            a.objects_mut().create_path_object_rect(bounds, Some(col), Some(PdfPoints::new(2.5)), None).map_err(fail)?;
+            let inner = PdfRect::new_from_values(e.rect[1] + 4.0, e.rect[0] + 4.0, e.rect[3] - 4.0, e.rect[2] - 4.0);
+            a.objects_mut().create_path_object_rect(inner, Some(col), Some(PdfPoints::new(1.0)), None).map_err(fail)?;
+            let w = (e.rect[2] - e.rect[0]).max(20.0);
+            let size = ((w - 16.0) / (txt.chars().count().max(1) as f32 * 0.62)).clamp(8.0, 34.0);
+            let tw = txt.chars().count() as f32 * size * 0.62;
+            let x = e.rect[0] + ((w - tw) / 2.0).max(6.0);
+            let y = (e.rect[1] + e.rect[3]) / 2.0 - size * 0.36;
+            let mut obj = PdfPageTextObject::new(doc, txt, font, PdfPoints::new(size)).map_err(fail)?;
+            obj.set_fill_color(col).map_err(fail)?;
+            obj.translate(PdfPoints::new(x), PdfPoints::new(y)).map_err(fail)?;
+            a.objects_mut().add_text_object(obj).map_err(fail)?;
+            a.set_is_printed(true).map_err(fail)?;
+            let _ = a.set_contents(txt.as_str());
+            let _ = a.set_creator("PDF Pro CP");
+        }
+        EditKind::Sign(strokes) => {
+            let mut a = page.annotations_mut().create_ink_annotation().map_err(fail)?;
+            a.set_bounds(bounds).map_err(fail)?;
+            a.set_stroke_color(col).map_err(fail)?;
+            let (w, h) = (e.rect[2] - e.rect[0], e.rect[3] - e.rect[1]);
+            for stroke in strokes {
+                for seg in stroke.windows(2) {
+                    a.objects_mut().create_path_object_line(
+                        PdfPoints::new(e.rect[0] + seg[0].0 * w), PdfPoints::new(e.rect[3] - seg[0].1 * h),
+                        PdfPoints::new(e.rect[0] + seg[1].0 * w), PdfPoints::new(e.rect[3] - seg[1].1 * h),
+                        col, PdfPoints::new(1.8)).map_err(fail)?;
+                }
+            }
+            a.set_is_printed(true).map_err(fail)?;
+            let _ = a.set_contents("Firma (PDF Pro CP)");
+            let _ = a.set_creator("PDF Pro CP");
+        }
+        EditKind::Image(iw, ih, rgba) => {
+            if let Some(buf) = image::RgbaImage::from_raw(*iw, *ih, rgba.clone()) {
+                let img = image::DynamicImage::ImageRgba8(buf);
+                page.objects_mut().create_image_object(
+                    PdfPoints::new(e.rect[0]), PdfPoints::new(e.rect[1]), &img,
+                    Some(PdfPoints::new((e.rect[2] - e.rect[0]).max(1.0))),
+                    Some(PdfPoints::new((e.rect[3] - e.rect[1]).max(1.0)))).map_err(fail)?;
+                page.regenerate_content().map_err(fail)?;
+            }
+        }
         EditKind::Note(txt) => {
             let mut a = page.annotations_mut().create_text_annotation(txt).map_err(fail)?;
             a.set_bounds(bounds).map_err(fail)?;
@@ -1243,28 +1321,41 @@ fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDo
 // ---------- editor semplice (prototipo PDF Pro CP) ----------
 /// Strumento dell'editor. Le coordinate delle modifiche sono in punti PDF (origine in basso a sinistra).
 #[derive(Clone, Copy, PartialEq)]
-enum EditTool { ModifyText, Select, Text, Highlight, Underline, Strike, Note, Rect, Circle, Ink }
+enum EditTool { ModifyText, Select, Text, Highlight, Underline, Strike, Note, Rect, Circle, Ink, Sign, Stamp, CopyArea, Paste }
 impl EditTool {
-    fn label(self) -> &'static str {
-        match self { EditTool::ModifyText => "Modifica testo", EditTool::Select => "Seleziona/sposta", EditTool::Text => "Aggiungi testo", EditTool::Highlight => "Evidenzia",
-            EditTool::Underline => "Sottolinea", EditTool::Strike => "Barra", EditTool::Note => "Nota",
-            EditTool::Rect => "Rettangolo", EditTool::Circle => "Cerchio", EditTool::Ink => "Disegna" }
+    fn label(self, lang: Lang) -> &'static str {
+        match self {
+            EditTool::ModifyText => tr(lang, "Modifica testo", "Edit text"),
+            EditTool::Select => tr(lang, "Seleziona/sposta", "Select/move"),
+            EditTool::Text => tr(lang, "Aggiungi testo", "Add text"),
+            EditTool::Highlight => tr(lang, "Evidenzia", "Highlight"),
+            EditTool::Underline => tr(lang, "Sottolinea", "Underline"),
+            EditTool::Strike => tr(lang, "Barra", "Strikethrough"),
+            EditTool::Note => tr(lang, "Nota", "Note"),
+            EditTool::Rect => tr(lang, "Rettangolo", "Rectangle"),
+            EditTool::Circle => tr(lang, "Cerchio", "Circle"),
+            EditTool::Ink => tr(lang, "Disegna", "Draw"),
+            EditTool::Sign => tr(lang, "Firma", "Sign"),
+            EditTool::Stamp => tr(lang, "Timbro", "Stamp"),
+            EditTool::CopyArea => tr(lang, "Copia area", "Copy area"),
+            EditTool::Paste => tr(lang, "Incolla", "Paste"),
+        }
     }
     /// Colore proposto quando si sceglie lo strumento (poi si puo' cambiare col selettore colore).
     fn default_color(self) -> [u8; 3] {
         match self { EditTool::Highlight => [255, 214, 0], EditTool::Note => [255, 170, 0], EditTool::Text | EditTool::ModifyText => [0, 0, 0],
-            EditTool::Ink => [23, 54, 93], _ => [198, 47, 47] }
+            EditTool::Ink | EditTool::Sign => [23, 54, 93], EditTool::Stamp => [198, 47, 47], _ => [198, 47, 47] }
     }
 }
 #[derive(Clone, PartialEq)]
-enum EditKind { Text(String), Note(String), Replace { original: String, text: String }, Highlight, Underline, Strike, Rect, Circle, Ink(Vec<(f32, f32)>) }
+enum EditKind { Text(String), Note(String), Replace { original: String, text: String }, ReplacePara { text: String }, Stamp(String), Sign(Vec<Vec<(f32, f32)>>), Image(u32, u32, Vec<u8>), Highlight, Underline, Strike, Rect, Circle, Ink(Vec<(f32, f32)>) }
 /// Una modifica aggiunta dall'utente: non tocca il PDF originale, viene scritta solo nella copia salvata.
 #[derive(Clone)]
 struct Edit { page: usize, kind: EditKind, rect: [f32; 4], color: [u8; 3], size: f32, width: f32 } // rect = [sinistra, basso, destra, alto]
 /// Trascinamento in corso sulla pagina (nuova forma/disegno oppure spostamento di un elemento).
 struct EditDrag { doc: usize, page: usize, start: (f32, f32), cur: (f32, f32), points: Vec<(f32, f32)>, moving: Option<usize>, orig_rect: [f32; 4], orig_points: Vec<(f32, f32)> }
 /// Testo/nota in attesa di scrittura nella finestrella.
-struct PendingText { doc: usize, page: usize, rect: [f32; 4], note: bool, original: Option<String>, size: f32, text: String, first: bool }
+struct PendingText { doc: usize, page: usize, rect: [f32; 4], note: bool, original: Option<String>, size: f32, text: String, first: bool, para: bool }
 /// Chiusura da confermare perche' ci sono modifiche non salvate.
 #[derive(Clone, Copy, PartialEq)]
 enum ConfirmClose { Doc(usize), All, Quit }
@@ -1291,6 +1382,78 @@ fn line_at(chars: &[TCh], x: f32, y: f32) -> Option<(String, [f32; 4], f32)> {
     if rect[0] == f32::MAX { return None; }
     let size = (rect[3] - rect[1]).clamp(6.0, 72.0);
     Some((text, rect, size))
+}
+/// Paragrafo al punto cliccato: righe vicine e allineate, come una casella di testo.
+/// Restituisce (testo con a capo, rettangolo, dimensione stimata).
+fn paragraph_at(chars: &[TCh], x: f32, y: f32) -> Option<(String, [f32; 4], f32)> {
+    let (_, first_rect, size) = line_at(chars, x, y)?;
+    // tutte le righe della pagina: (testo, rettangolo)
+    let mut lines: Vec<(String, [f32; 4])> = Vec::new();
+    let mut cur: Vec<&TCh> = Vec::new();
+    let flush = |cur: &mut Vec<&TCh>, lines: &mut Vec<(String, [f32; 4])>| {
+        if cur.is_empty() { return; }
+        let text: String = cur.iter().map(|c| c.c).collect::<String>().trim().to_string();
+        let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for c in cur.iter() {
+            if c.r[2] - c.r[0] > 0.01 && c.r[3] - c.r[1] > 0.01 {
+                r[0] = r[0].min(c.r[0]); r[1] = r[1].min(c.r[1]); r[2] = r[2].max(c.r[2]); r[3] = r[3].max(c.r[3]);
+            }
+        }
+        if !text.is_empty() && r[0] != f32::MAX { lines.push((text, r)); }
+        cur.clear();
+    };
+    for c in chars {
+        if c.c == '\n' || c.c == '\r' { flush(&mut cur, &mut lines); continue; }
+        if let Some(last) = cur.last() {
+            if (c.r[3] - last.r[3]).abs() > 3.5 { flush(&mut cur, &mut lines); }
+        }
+        cur.push(c);
+    }
+    flush(&mut cur, &mut lines);
+    let idx = lines.iter().position(|(_, r)| (r[3] - first_rect[3]).abs() < 3.5 && (r[1] - first_rect[1]).abs() < 3.5)?;
+    let (mut lo, mut hi) = (idx, idx);
+    let fits = |a: &[f32; 4], b: &[f32; 4]| {
+        let gap = (a[1] - b[3]).abs().min((b[1] - a[3]).abs());
+        let overlap = (a[2].min(b[2]) - a[0].max(b[0])) > 10.0;
+        gap < size * 1.1 && overlap
+    };
+    while lo > 0 && fits(&lines[lo].1, &lines[lo - 1].1) { lo -= 1; }
+    while hi + 1 < lines.len() && fits(&lines[hi].1, &lines[hi + 1].1) { hi += 1; }
+    if hi - lo > 14 { hi = lo + 14; }
+    let text = lines[lo..=hi].iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join("\n");
+    let mut rect = lines[lo].1;
+    for (_, r) in &lines[lo..=hi] {
+        rect[0] = rect[0].min(r[0]); rect[1] = rect[1].min(r[1]);
+        rect[2] = rect[2].max(r[2]); rect[3] = rect[3].max(r[3]);
+    }
+    Some((text, rect, size))
+}
+/// Testo di una pagina riadattato per la lettura (stile ebook): righe unite in paragrafi.
+fn reading_text(chars: &[TCh]) -> String {
+    let mut out = String::new();
+    let mut line = String::new();
+    let mut last_top: Option<f32> = None;
+    let mut last_size = 12.0_f32;
+    for c in chars {
+        if c.c == '\n' || c.c == '\r' { continue; }
+        if let Some(t) = last_top {
+            if (c.r[3] - t).abs() > 3.5 {
+                let gap = t - c.r[3];
+                let l = line.trim_end().to_string();
+                if !l.is_empty() {
+                    if gap > last_size * 1.9 { out.push_str(&l); out.push_str("\n\n"); }
+                    else if l.ends_with('-') { out.push_str(l.trim_end_matches('-')); }
+                    else { out.push_str(&l); out.push(' '); }
+                }
+                line.clear();
+            }
+        }
+        last_top = Some(c.r[3]);
+        if c.r[3] - c.r[1] > 1.0 { last_size = c.r[3] - c.r[1]; }
+        line.push(c.c);
+    }
+    out.push_str(line.trim());
+    out.trim().to_string()
 }
 /// Punti di un'ellisse per disegnarla con egui (che ha solo il cerchio).
 fn ellipse_points(r: egui::Rect) -> Vec<egui::Pos2> {
@@ -1476,6 +1639,8 @@ struct App {
     edited_cache: HashMap<u64, PdfDocument<'static>>, edited_rev: HashMap<u64, u64>, // copie con modifiche per stampa/anteprima
     editor: bool, tool: EditTool, edit_color: [u8; 3], edit_size: f32, edit_width: f32,
     sel_edit: Option<(usize, usize)>, allow_close: bool, edit_drag: Option<EditDrag>, pending_text: Option<PendingText>, confirm_close: Option<ConfirmClose>,
+    reading: bool, read_size: f32, stamp_text: String, sign_open: bool, sign_strokes: Vec<Vec<(f32, f32)>>, sign_cur: Vec<(f32, f32)>,
+    clip_img: Option<(u32, u32, Vec<u8>, f32, f32)>, clip_tex: Option<egui::TextureHandle>,
 }
 
 impl App {
@@ -1514,7 +1679,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, dlg_focus: DlgFocus::default(), over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: vec![], tab_drag: None, next_id: 1, quick_rect: egui::Rect::NOTHING, pwd_req: None, pwd_queue: vec![], upd: Upd::None, upd_rx: None, inst: Inst::None, inst_rx: None, drv_key: String::new(), drv_info: None, drv_sync: false, grp_use: false, grp_pages: vec![], thumb_panel, facing, thumbs: HashMap::new(), edited_cache: HashMap::new(), edited_rev: HashMap::new(), editor: false, tool: EditTool::ModifyText, edit_color: [0, 0, 0], edit_size: 14.0, edit_width: 2.0, sel_edit: None, allow_close: false, edit_drag: None, pending_text: None, confirm_close: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, dlg_focus: DlgFocus::default(), over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: vec![], tab_drag: None, next_id: 1, quick_rect: egui::Rect::NOTHING, pwd_req: None, pwd_queue: vec![], upd: Upd::None, upd_rx: None, inst: Inst::None, inst_rx: None, drv_key: String::new(), drv_info: None, drv_sync: false, grp_use: false, grp_pages: vec![], thumb_panel, facing, thumbs: HashMap::new(), edited_cache: HashMap::new(), edited_rev: HashMap::new(), editor: false, tool: EditTool::ModifyText, edit_color: [0, 0, 0], edit_size: 14.0, edit_width: 2.0, sel_edit: None, allow_close: false, edit_drag: None, pending_text: None, confirm_close: None, reading: false, read_size: 19.0, stamp_text: "APPROVATO".into(), sign_open: false, sign_strokes: vec![], sign_cur: vec![], clip_img: None, clip_tex: None };
         for a in init { app.open(a); }
         app
     }
@@ -1745,7 +1910,7 @@ impl App {
                                     if note { [d.start.0, (d.start.1 - 24.0).max(0.0), (d.start.0 + 24.0).min(pw), d.start.1] }
                                     else { [d.start.0, (d.start.1 - self.edit_size * 1.6).max(0.0), (d.start.0 + 200.0).min(pw), d.start.1] }
                                 } else { r };
-                                self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true });
+                                self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true, para: false });
                             }
                             EditTool::Ink => {
                                 if d.points.len() > 1 {
@@ -1764,15 +1929,23 @@ impl App {
                             }
                             EditTool::ModifyText => {
                                 self.ensure_chars(i, page);
-                                let found = self.docs[i].text.get(&page).and_then(|ch| line_at(ch, d.start.0, d.start.1));
+                                let found = self.docs[i].text.get(&page).and_then(|ch| paragraph_at(ch, d.start.0, d.start.1));
                                 match found {
                                     Some((original, rect, size)) => {
-                                        self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size, text: original, first: true });
+                                        self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size, text: original, first: true, para: true });
                                     }
                                     None => { no_text = true; }
                                 }
                             }
-                            EditTool::Select => {}
+                            EditTool::Stamp => {
+                                let rect = if rw < 30.0 || rh < 14.0 { [d.start.0, (d.start.1 - 44.0).max(0.0), (d.start.0 + 190.0).min(pw), d.start.1] } else { r };
+                                let txt = self.stamp_text.trim().to_uppercase();
+                                if !txt.is_empty() { self.add_edit(i, Edit { page, kind: EditKind::Stamp(txt), rect, color: self.edit_color, size: self.edit_size, width: self.edit_width }); }
+                            }
+                            EditTool::CopyArea => {
+                                if rw > 8.0 && rh > 8.0 { self.copy_area(ctx, i, page, r); }
+                            }
+                            EditTool::Sign | EditTool::Paste | EditTool::Select => {}
                         }
                     }
                 }
@@ -1787,17 +1960,36 @@ impl App {
                             let note = tool == EditTool::Note;
                             let rect = if note { [pt.0, (pt.1 - 24.0).max(0.0), (pt.0 + 24.0).min(pw), pt.1] }
                                 else { [pt.0, (pt.1 - self.edit_size * 1.6).max(0.0), (pt.0 + 200.0).min(pw), pt.1] };
-                            self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true });
+                            self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true, para: false });
                         }
                         EditTool::ModifyText => {
                             self.ensure_chars(i, page);
-                            let found = self.docs[i].text.get(&page).and_then(|ch| line_at(ch, pt.0, pt.1));
+                            let found = self.docs[i].text.get(&page).and_then(|ch| paragraph_at(ch, pt.0, pt.1));
                             match found {
                                 Some((original, rect, size)) => {
-                                    self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size, text: original, first: true });
+                                    self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size, text: original, first: true, para: true });
                                 }
                                 None => { no_text = true; }
                             }
+                        }
+                        EditTool::Sign => {
+                            if self.sign_strokes.is_empty() { self.sign_open = true; }
+                            else {
+                                let rect = [pt.0, (pt.1 - 64.0).max(0.0), (pt.0 + 200.0).min(pw), pt.1];
+                                let strokes = self.sign_strokes.clone();
+                                self.add_edit(i, Edit { page, kind: EditKind::Sign(strokes), rect, color: self.edit_color, size: self.edit_size, width: self.edit_width });
+                            }
+                        }
+                        EditTool::Paste => {
+                            if let Some((iw, ih, rgba, wpt, hpt)) = self.clip_img.clone() {
+                                let rect = [pt.0, (pt.1 - hpt).max(0.0), (pt.0 + wpt).min(pw), pt.1];
+                                self.add_edit(i, Edit { page, kind: EditKind::Image(iw, ih, rgba), rect, color: self.edit_color, size: self.edit_size, width: self.edit_width });
+                            }
+                        }
+                        EditTool::Stamp => {
+                            let rect = [pt.0, (pt.1 - 44.0).max(0.0), (pt.0 + 190.0).min(pw), pt.1];
+                            let txt = self.stamp_text.trim().to_uppercase();
+                            if !txt.is_empty() { self.add_edit(i, Edit { page, kind: EditKind::Stamp(txt), rect, color: self.edit_color, size: self.edit_size, width: self.edit_width }); }
                         }
                         _ => {}
                     }
@@ -1865,6 +2057,37 @@ impl App {
                     let galley = ui.painter().layout_no_wrap(text.clone(), egui::FontId::proportional(fs), col);
                     ui.painter().galley(egui::pos2(r.left(), r.top()), galley, col);
                     if editor { ui.painter().rect_stroke(r.expand(2.0), 0.0, egui::Stroke::new(1.0_f32, Color32::from_rgb(23, 54, 93))); }
+                }
+                EditKind::ReplacePara { text } => {
+                    ui.painter().rect_filled(r.expand(1.5), 0.0, Color32::WHITE);
+                    let fs = (e.size * scale).max(6.0);
+                    let galley = ui.painter().layout(text.clone(), egui::FontId::proportional(fs), col, r.width().max(20.0));
+                    ui.painter().galley(r.min, galley, col);
+                    if editor { ui.painter().rect_stroke(r.expand(2.0), 0.0, egui::Stroke::new(1.0_f32, Color32::from_rgb(23, 54, 93))); }
+                }
+                EditKind::Stamp(txt) => {
+                    ui.painter().rect_stroke(r, 0.0, egui::Stroke::new(2.2_f32, col));
+                    ui.painter().rect_stroke(r.shrink(4.0), 0.0, egui::Stroke::new(1.0_f32, col));
+                    let fs = ((r.width() - 16.0) / (txt.chars().count().max(1) as f32 * 0.62)).clamp(8.0, 40.0);
+                    let galley = ui.painter().layout_no_wrap(txt.clone(), egui::FontId::proportional(fs), col);
+                    let pos = egui::pos2(r.center().x - galley.size().x / 2.0, r.center().y - galley.size().y / 2.0);
+                    ui.painter().galley(pos, galley, col);
+                }
+                EditKind::Sign(strokes) => {
+                    for stroke in strokes {
+                        let sp: Vec<egui::Pos2> = stroke.iter().map(|&(x, y)| egui::pos2(r.left() + x * r.width(), r.top() + y * r.height())).collect();
+                        if sp.len() > 1 { ui.painter().add(egui::Shape::line(sp, egui::Stroke::new(1.8_f32, col))); }
+                    }
+                }
+                EditKind::Image(iw, ih, rgba) => {
+                    let key = egui::Id::new(("edit_img", i, k));
+                    let tex = ui.ctx().data_mut(|d| d.get_temp::<egui::TextureHandle>(key)).unwrap_or_else(|| {
+                        let img = egui::ColorImage::from_rgba_unmultiplied([*iw as usize, *ih as usize], rgba);
+                        let t = ui.ctx().load_texture(format!("edit_img_{i}_{k}"), img, Default::default());
+                        ui.ctx().data_mut(|d| d.insert_temp(key, t.clone()));
+                        t
+                    });
+                    ui.painter().image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                 }
                 EditKind::Note(_) => {
                     ui.painter().rect_filled(r, 2.0, Color32::from_rgb(255, 214, 64));
@@ -1985,6 +2208,72 @@ impl App {
         }
         self.toast(format!("Applicato a {n} riga/e di testo"));
     }
+    /// Copia un'area della pagina come immagine (resta in memoria: poi «Incolla» la mette dove vuoi).
+    fn copy_area(&mut self, ctx: &egui::Context, di: usize, page: usize, r: [f32; 4]) {
+        let (pw, ph) = self.docs[di].sizes[page];
+        let width = ((pw * 200.0 / 72.0) as i32).clamp(800, 2400);
+        let Some((w, h, rgba)) = render(&self.docs[di].pdf, page, width) else { self.toast("Copia area non riuscita".into()); return };
+        let x0 = ((r[0] / pw) * w as f32).clamp(0.0, w as f32 - 1.0) as usize;
+        let x1 = ((r[2] / pw) * w as f32).clamp(1.0, w as f32) as usize;
+        let y0 = (((ph - r[3]) / ph) * h as f32).clamp(0.0, h as f32 - 1.0) as usize;
+        let y1 = (((ph - r[1]) / ph) * h as f32).clamp(1.0, h as f32) as usize;
+        if x1 <= x0 || y1 <= y0 { return; }
+        let (cw, ch) = (x1 - x0, y1 - y0);
+        let mut out = Vec::with_capacity(cw * ch * 4);
+        for y in y0..y1 { out.extend_from_slice(&rgba[(y * w + x0) * 4..(y * w + x1) * 4]); }
+        self.clip_tex = Some(ctx.load_texture("clip_img", egui::ColorImage::from_rgba_unmultiplied([cw, ch], &out), Default::default()));
+        self.clip_img = Some((cw as u32, ch as u32, out, r[2] - r[0], r[3] - r[1]));
+        self.tool = EditTool::Paste;
+        self.toast("Area copiata: clicca sulla pagina dove vuoi incollarla (anche in un'altra scheda)".into());
+    }
+    /// Immagine personalizzata (timbro/firma/logo): la sceglie l'utente, poi clicca dove metterla.
+    fn pick_image(&mut self, ctx: &egui::Context) {
+        let Some(path) = rfd::FileDialog::new().add_filter("Immagini", &["png", "jpg", "jpeg"]).pick_file() else { return };
+        match image::open(&path) {
+            Ok(img) => {
+                let img = if img.width() > 1200 { img.resize(1200, 1200, image::imageops::FilterType::Triangle) } else { img };
+                let rgba = img.to_rgba8();
+                let (iw, ih) = (rgba.width(), rgba.height());
+                let wpt = 190.0_f32.min(iw as f32);
+                let hpt = wpt * ih as f32 / iw.max(1) as f32;
+                self.clip_tex = Some(ctx.load_texture("clip_img", egui::ColorImage::from_rgba_unmultiplied([iw as usize, ih as usize], rgba.as_raw()), Default::default()));
+                self.clip_img = Some((iw, ih, rgba.into_raw(), wpt, hpt));
+                self.tool = EditTool::Paste;
+                self.toast("Immagine pronta: clicca sulla pagina dove vuoi metterla".into());
+            }
+            Err(e) => self.toast(format!("Immagine non leggibile: {e}")),
+        }
+    }
+    /// Finestra per disegnare la firma col mouse (o col dito sulle tavolette).
+    fn sign_window(&mut self, ctx: &egui::Context) {
+        if !self.sign_open { return; }
+        let mut open = true;
+        let mut done = false;
+        egui::Window::new(tr(self.st.lang, "La tua firma", "Your signature")).open(&mut open).collapsible(false).resizable(false)
+            .pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.screen_rect().center()).show(ctx, |ui| {
+            ui.label(tr(self.st.lang, "Disegna la firma nel riquadro tenendo premuto il mouse. Poi premi «Usa questa firma» e clicca sulla pagina dove metterla.", "Draw your signature in the box holding the mouse button. Then press Use this signature and click on the page where it goes."));
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(520.0, 170.0), egui::Sense::drag());
+            ui.painter().rect_filled(rect, 4.0, Color32::WHITE);
+            ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.4_f32, Color32::from_gray(120)));
+            ui.painter().line_segment([egui::pos2(rect.left() + 16.0, rect.bottom() - 34.0), egui::pos2(rect.right() - 16.0, rect.bottom() - 34.0)], egui::Stroke::new(1.0_f32, Color32::from_gray(190)));
+            let norm = |p: egui::Pos2| (((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0), ((p.y - rect.top()) / rect.height()).clamp(0.0, 1.0));
+            if resp.drag_started() { self.sign_cur.clear(); if let Some(p) = resp.interact_pointer_pos() { self.sign_cur.push(norm(p)); } }
+            if resp.dragged() { if let Some(p) = resp.interact_pointer_pos() { let n = norm(p); if self.sign_cur.last().map_or(true, |&l| (l.0 - n.0).abs() + (l.1 - n.1).abs() > 0.004) { self.sign_cur.push(n); } } }
+            if resp.drag_stopped() && self.sign_cur.len() > 1 { let cur = std::mem::take(&mut self.sign_cur); self.sign_strokes.push(cur); }
+            let col = Color32::from_rgb(23, 54, 93);
+            for stroke in self.sign_strokes.iter().chain(std::iter::once(&self.sign_cur)) {
+                let sp: Vec<egui::Pos2> = stroke.iter().map(|&(x, y)| egui::pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height())).collect();
+                if sp.len() > 1 { ui.painter().add(egui::Shape::line(sp, egui::Stroke::new(2.2_f32, col))); }
+            }
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!self.sign_strokes.is_empty(), Button::new(RichText::new(tr(self.st.lang, "Usa questa firma", "Use this signature")).strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(170.0, 34.0))).clicked() { done = true; }
+                if ui.button(tr(self.st.lang, "Cancella", "Clear")).clicked() { self.sign_strokes.clear(); self.sign_cur.clear(); }
+                ui.label(RichText::new(tr(self.st.lang, "La firma resta solo in questo programma, niente viene inviato fuori.", "Your signature stays in this program only, nothing is sent out.")).weak().small());
+            });
+        });
+        if done { self.sign_open = false; self.tool = EditTool::Sign; self.toast("Firma pronta: clicca sulla pagina dove vuoi metterla".into()); }
+        if !open { self.sign_open = false; }
+    }
     /// Barra degli strumenti dell'editor (sotto la barra del titolo).
     fn editor_bar(&mut self, ctx: &egui::Context, di: usize) {
         let mut save = false;
@@ -1993,18 +2282,43 @@ impl App {
             .frame(egui::Frame::none().fill(Color32::from_rgb(255, 248, 225)).inner_margin(egui::Margin::symmetric(8.0, 5.0)))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("MODIFICA").strong().color(ACCENT));
-                    for t in [EditTool::ModifyText, EditTool::Select, EditTool::Text, EditTool::Highlight, EditTool::Underline, EditTool::Strike, EditTool::Note, EditTool::Rect, EditTool::Circle, EditTool::Ink] {
-                        if ui.selectable_label(self.tool == t, t.label()).clicked() { self.tool = t; self.edit_color = t.default_color(); }
+                    ui.label(RichText::new(tr(self.st.lang, "MODIFICA", "EDIT")).strong().color(ACCENT));
+                    for t in [EditTool::ModifyText, EditTool::Select, EditTool::Text, EditTool::Highlight, EditTool::Underline, EditTool::Strike, EditTool::Note, EditTool::Rect, EditTool::Circle, EditTool::Ink, EditTool::Sign, EditTool::Stamp, EditTool::CopyArea, EditTool::Paste] {
+                        if ui.selectable_label(self.tool == t, t.label(self.st.lang)).clicked() { self.tool = t; self.edit_color = t.default_color(); }
                     }
                     ui.separator();
-                    ui.label("Colore");
+                    ui.label(tr(self.st.lang, "Colore", "Color"));
                     ui.color_edit_button_srgb(&mut self.edit_color);
-                    ui.label("Testo");
+                    ui.label(tr(self.st.lang, "Testo", "Text"));
                     ui.add(egui::Slider::new(&mut self.edit_size, 8.0..=36.0).suffix(" pt").fixed_decimals(0));
-                    ui.label("Linea");
+                    ui.label(tr(self.st.lang, "Linea", "Line"));
                     ui.add(egui::Slider::new(&mut self.edit_width, 1.0..=6.0).fixed_decimals(1));
                 });
+                if self.tool == EditTool::Stamp || self.tool == EditTool::Sign || self.tool == EditTool::Paste || self.tool == EditTool::CopyArea {
+                    ui.horizontal_wrapped(|ui| {
+                        if self.tool == EditTool::Stamp {
+                            ui.label(tr(self.st.lang, "Timbro:", "Stamp:"));
+                            for t in if self.st.lang == Lang::En { ["APPROVED", "PAID", "RECEIVED", "CONFORMING", "URGENT", "COPY"] } else { ["APPROVATO", "PAGATO", "RICEVUTO", "CONFORME", "URGENTE", "COPIA"] } {
+                                if ui.selectable_label(self.stamp_text == t, t).clicked() { self.stamp_text = t.into(); }
+                            }
+                            ui.label(tr(self.st.lang, "oppure scrivi il tuo:", "or type your own:"));
+                            ui.add(egui::TextEdit::singleline(&mut self.stamp_text).desired_width(170.0));
+                            ui.label(RichText::new(tr(self.st.lang, "poi clicca sulla pagina", "then click on the page")).weak().small());
+                        }
+                        if self.tool == EditTool::Sign {
+                            if ui.button(if self.sign_strokes.is_empty() { tr(self.st.lang, "Disegna la firma…", "Draw your signature…") } else { tr(self.st.lang, "Ridisegna la firma…", "Redraw signature…") }).clicked() { self.sign_open = true; }
+                            ui.label(RichText::new(if self.sign_strokes.is_empty() { tr(self.st.lang, "prima disegna la firma, poi clicca sulla pagina", "draw your signature first, then click on the page") } else { tr(self.st.lang, "clicca sulla pagina dove mettere la firma", "click on the page where the signature goes") }).weak().small());
+                        }
+                        if self.tool == EditTool::CopyArea {
+                            ui.label(RichText::new(tr(self.st.lang, "Trascina un rettangolo sulla pagina: l'area viene copiata come immagine.", "Drag a rectangle on the page: the area is copied as an image.")).weak().small());
+                        }
+                        if self.tool == EditTool::Paste {
+                            if let Some(t) = &self.clip_tex { ui.image(egui::load::SizedTexture::new(t.id(), Vec2::new(54.0, 34.0))); }
+                            ui.label(RichText::new(if self.clip_img.is_some() { tr(self.st.lang, "clicca sulla pagina dove incollare", "click on the page where to paste") } else { tr(self.st.lang, "niente da incollare: usa prima «Copia area» o «Immagine…»", "nothing to paste: use Copy area or Custom image first") }).weak().small());
+                        }
+                        if ui.button(tr(self.st.lang, "Immagine personalizzata…", "Custom image…")).on_hover_text(tr(self.st.lang, "Timbro, firma o logo da un file PNG/JPG: poi clicca dove metterlo", "Stamp, signature or logo from a PNG/JPG file: then click where to place it")).clicked() { self.pick_image(ctx); }
+                    });
+                }
                 ui.horizontal_wrapped(|ui| {
                     let (n_edits, dirty, can_undo, can_redo) = self.docs.get(di)
                         .map(|d| (d.edits.len(), d.dirty, !d.undo.is_empty(), !d.redo.is_empty())).unwrap_or((0, false, false, false));
@@ -2014,7 +2328,7 @@ impl App {
                     if ui.add_enabled(can_redo, Button::new("Ripristina (Ctrl+Y)")).clicked() { self.redo_edit(di); }
                     if ui.add_enabled(n_edits > 0, Button::new(RichText::new("Salva copia con modifiche… (Ctrl+S)").strong().color(Color32::WHITE)).fill(ACCENT)).clicked() { save = true; }
                     ui.label(RichText::new(format!("{n_edits} modifiche{}", if dirty { " · non salvate" } else { "" })).small());
-                    ui.label(RichText::new("«Modifica testo»: clicca una riga e riscrivila. Puoi stampare subito, senza salvare; l'originale non viene toccato.").weak().small());
+                    ui.label(RichText::new("«Modifica testo»: clicca un paragrafo e riscrivilo come una casella di testo. Puoi stampare subito, senza salvare; l'originale non viene toccato.").weak().small());
                 });
             });
         if apply_sel { self.apply_markup_to_selection(); }
@@ -2032,7 +2346,7 @@ impl App {
         egui::Window::new(title).open(&mut open).collapsible(false).resizable(false)
             .pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.screen_rect().center()).show(ctx, |ui| {
             ui.set_min_width(420.0);
-            ui.label(if pt.note { "Scrivi la nota: nel PDF comparirà come commento (icona gialla). Invio va a capo, Ctrl+Invio conferma." } else if pt.original.is_some() { "Correggi la riga: nella copia salvata il testo vecchio viene sostituito da questo. Invio va a capo, Ctrl+Invio conferma." } else { "Scrivi il testo: comparirà sulla pagina nella posizione scelta. Invio va a capo, Ctrl+Invio conferma." });
+            ui.label(if pt.note { "Scrivi la nota: nel PDF comparirà come commento (icona gialla). Invio va a capo, Ctrl+Invio conferma." } else if pt.original.is_some() { tr(self.st.lang, "Correggi il paragrafo come in una casella di testo: nella copia salvata il vecchio viene coperto e il nuovo va a capo da solo. Invio va a capo, Ctrl+Invio conferma.", "Edit the paragraph like a text box: in the saved copy the old text is covered and the new one wraps by itself. Enter for a new line, Ctrl+Enter to confirm.") } else { "Scrivi il testo: comparirà sulla pagina nella posizione scelta. Invio va a capo, Ctrl+Invio conferma." });
             let r = ui.add(egui::TextEdit::multiline(&mut pt.text).hint_text("Scrivi qui…").desired_width(420.0).desired_rows(4));
             if pt.first { r.request_focus(); pt.first = false; }
             id_first = Some(r.id);
@@ -2048,6 +2362,7 @@ impl App {
             let txt = pt.text.trim().to_string();
             if !txt.is_empty() && pt.doc < self.docs.len() {
                 let kind = if pt.note { EditKind::Note(txt) }
+                    else if pt.para { EditKind::ReplacePara { text: txt } }
                     else if let Some(original) = pt.original.clone() { EditKind::Replace { original, text: txt } }
                     else { EditKind::Text(txt) };
                 let e = Edit { page: pt.page, kind, rect: pt.rect, color: self.edit_color, size: pt.size, width: self.edit_width };
@@ -3680,6 +3995,7 @@ impl eframe::App for App {
                                 ui.separator();
                                 if mi(ui, if self.editor { "Chiudi editor" } else { "Modifica PDF (editor)…" }, "", cur_doc.is_some()) { self.editor = !self.editor; if self.editor { self.pan = false; } }
                                 if mi(ui, "Salva copia con modifiche…", "Ctrl+S", cur_doc.map(|i| !self.docs[i].edits.is_empty()).unwrap_or(false)) { save_copy = true; }
+                                if mi(ui, if self.reading { tr(self.st.lang, "Chiudi modalità lettura", "Close reading mode") } else { tr(self.st.lang, "Modalità lettura (solo testo, stile ebook)", "Reading mode (text only, ebook style)") }, "", cur_doc.is_some()) { self.reading = !self.reading; }
                                 ui.separator();
                                 if mi(ui, "Copia testo selezionato", "Ctrl+C", cur_doc.is_some()) { copy_req = true; }
                                 if mi(ui, "Seleziona tutto il testo", "Ctrl+A", cur_doc.is_some()) { sel_all = true; }
@@ -3845,6 +4161,45 @@ impl eframe::App for App {
             }
             Tab::Doc(i) => {
                 if i >= self.docs.len() { return; }
+                if self.reading {
+                    let cur = self.docs[i].cur;
+                    self.ensure_chars(i, cur);
+                    let text = self.docs[i].text.get(&cur).map(|c| reading_text(c)).unwrap_or_default();
+                    let n = self.docs[i].sizes.len();
+                    egui::Frame::none().fill(Color32::from_rgb(250, 247, 238)).show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        ui.horizontal(|ui| {
+                            ui.add_space(14.0);
+                            ui.label(RichText::new(tr(self.st.lang, "MODALITÀ LETTURA", "READING MODE")).strong().color(ACCENT));
+                            ui.label(if self.st.lang == Lang::En { format!("page {} of {}", cur + 1, n) } else { format!("pagina {} di {}", cur + 1, n) });
+                            if ui.button(tr(self.st.lang, "< Prec.", "< Prev.")).clicked() && cur > 0 { self.docs[i].cur = cur - 1; }
+                            if ui.button(tr(self.st.lang, "Succ. >", "Next >")).clicked() && cur + 1 < n { self.docs[i].cur = cur + 1; }
+                            ui.separator();
+                            if ui.button("A-").clicked() { self.read_size = (self.read_size - 1.5).max(13.0); }
+                            if ui.button("A+").clicked() { self.read_size = (self.read_size + 1.5).min(34.0); }
+                            ui.separator();
+                            if ui.button(tr(self.st.lang, "Chiudi lettura", "Close reading")).clicked() { self.reading = false; }
+                        });
+                        ui.separator();
+                        egui::ScrollArea::vertical().id_salt(("reading", i, cur)).auto_shrink([false; 2]).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let w = ui.available_width();
+                                ui.add_space(((w - 760.0) / 2.0).max(18.0));
+                                ui.vertical(|ui| {
+                                    ui.set_max_width(760.0_f32.min(w - 36.0));
+                                    ui.add_space(10.0);
+                                    if text.is_empty() {
+                                        ui.label(RichText::new(tr(self.st.lang, "Questa pagina non contiene testo leggibile (probabilmente è un'immagine scansionata): la modalità lettura funziona solo dove il PDF contiene testo vero.", "This page has no readable text (it is probably a scanned image): reading mode only works where the PDF contains real text.")).size(17.0));
+                                    } else {
+                                        ui.label(RichText::new(&text).size(self.read_size).line_height(Some(self.read_size * 1.55)));
+                                    }
+                                    ui.add_space(30.0);
+                                });
+                            });
+                        });
+                    });
+                    return;
+                }
                 let (cur, zoom, fp) = (self.docs[i].cur, self.docs[i].zoom, self.docs[i].fitpage);
                 let n_pages = self.docs[i].sizes.len();
                 let pair = self.facing && cur + 1 < n_pages; // pagine affiancate: due per volta
@@ -4068,6 +4423,7 @@ impl eframe::App for App {
             }
         }
         if self.pending_text.is_some() { self.pending_text_window(ctx); }
+        self.sign_window(ctx);
         if self.confirm_close.is_some() { self.confirm_close_window(ctx); }
         if self.pwd_req.is_some() { self.pwd_window(ctx); }
         if self.show_pall { self.pall_window(ctx); }

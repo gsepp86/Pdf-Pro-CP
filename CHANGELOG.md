@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — firma, timbri, copia area, lettura ebook (2026-12-28)
+
+- «Modifica testo» apre tutto il paragrafo come una casella di testo, con a capo automatico.
+- Nuovo strumento Firma: disegni la firma col mouse e la metti sulla pagina.
+- Timbri pronti (APPROVATO, PAGATO, RICEVUTO, CONFORME, URGENTE, COPIA; in inglese
+  APPROVED, PAID, RECEIVED, CONFORMING, URGENT, COPY), timbro con scritta personalizzata
+  e immagine personalizzata (timbro/logo da file PNG/JPG).
+- Copia area e Incolla: copi un pezzo di pagina e lo incolli dove vuoi, anche in un'altra scheda.
+- Modalità lettura stile ebook (File > Modalità lettura): solo le parole riadattate,
+  caratteri regolabili, dove il PDF contiene testo vero.
+- Nuove scritte in inglese quando la lingua selezionata è inglese. Nessuna analitica.
+
 ## 0.4.0 — Invio, Esc e Tab nelle finestre (2026-12-24)
 
 - **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive come chiudere senza salvare; nel testo multilinea dell'editor Invio va a capo e **Ctrl+Invio** conferma.

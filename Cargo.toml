@@ -1,6 +1,6 @@
 [package]
 name = "pdf-pro-cp"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "PDF Pro CP - lettore PDF con stampa rapida ed editor semplice (prototipo)"
 
@@ -16,7 +16,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"
 printers = "2"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Printing"] }

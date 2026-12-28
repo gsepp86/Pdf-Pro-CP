@@ -19,6 +19,23 @@ Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
 
 ![Ingrandimento personalizzato al 250% con pagina spostata oltre i margini](docs/screenshots/ingrandimento-250.png)
 
+![Modifica del paragrafo come casella di testo](docs/screenshots/editor-paragrafo.png)
+
+![Timbri APPROVATO e PAGATO sulla pagina](docs/screenshots/timbri.png)
+
+![Finestra per disegnare la firma](docs/screenshots/firma.png)
+
+![Modalità lettura stile ebook](docs/screenshots/modalita-lettura.png)
+
+## Novità della 0.5.0
+
+- **Paragrafo come casella di testo**: «Modifica testo» apre tutto il paragrafo, con il testo che va a capo da solo nella copia salvata.
+- **Firma**: disegni la firma col mouse e la metti sulla pagina; resta solo nel programma.
+- **Timbri**: APPROVATO, PAGATO, RICEVUTO, CONFORME, URGENTE, COPIA (in inglese APPROVED, PAID, RECEIVED, CONFORMING, URGENT, COPY), scritta personalizzata e **immagine personalizzata** da file PNG/JPG.
+- **Copia area e Incolla**: copi un pezzo di pagina e lo incolli dove vuoi, anche in un'altra scheda.
+- **Modalità lettura stile ebook** (menu File): solo le parole riadattate, caratteri regolabili, dove il PDF contiene testo vero.
+- Nuove scritte in inglese quando la lingua selezionata è inglese. **Nessuna analitica**: niente viene inviato fuori.
+
 ## Novità della 0.4.0
 
 - **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive come chiudere senza salvare; nel testo multilinea dell'editor Invio va a capo e **Ctrl+Invio** conferma.

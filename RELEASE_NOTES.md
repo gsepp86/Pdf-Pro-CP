@@ -1,6 +1,6 @@
-# PDF Pro CP 0.4.0 — prototipo con editor
+# PDF Pro CP 0.5.0 — prototipo con editor
 
-## Novità della 0.4.0
+## Novità della 0.5.0
 - **Tastiera nelle finestre**: **Invio** conferma l'azione principale (per esempio Stampa), **Esc** annulla o chiude, **Tab** e **Maiusc+Tab** si spostano tra campi e pulsanti con il fuoco ben visibile. Invio non attiva mai da solo azioni distruttive come chiudere senza salvare; nel testo multilinea dell'editor Invio va a capo e **Ctrl+Invio** conferma.
 
 ## Novità della 0.3.0
@@ -22,3 +22,6 @@
 - Tasto destro su un PDF → «Modifica con PDF Pro CP»
 
 Prototipo da provare: modifica una riga alla volta, niente OCR sugli scansionati.
+
+
+Novità 0.5.0: paragrafo come casella di testo, Firma, timbri pronti e personalizzati, immagine personalizzata, Copia area/Incolla, modalità lettura stile ebook. Scritte in inglese se la lingua è inglese. Nessuna analitica.
