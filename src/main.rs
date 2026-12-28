@@ -3666,14 +3666,17 @@ impl App {
                             ui.painter().image(t.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                         }
                         ui.painter().rect_stroke(rect, 0.0, (1.0, Color32::GRAY));
-                        ui.horizontal_wrapped(|ui| {
-                            for p in 0..sheets.min(40) { if ui.selectable_label(prev == p, (p + 1).to_string()).clicked() { self.prev = p; } }
+                        ui.label(RichText::new(if self.st.lang == Lang::En { format!("Sheets: {sheets} in total - tap a number for its preview") } else { format!("Fogli: {sheets} in tutto - tocca un numero per la sua anteprima") }).small().strong());
+                        egui::ScrollArea::vertical().id_salt("sheet_numbers").max_height(118.0).auto_shrink([false, true]).show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                for p in 0..sheets { if ui.selectable_label(prev == p, (p + 1).to_string()).clicked() { self.prev = p; } }
+                            });
                         });
                         if self.draft.poster >= 2 {
                             let (r, c) = list.get(prev).and_then(|s| s.tile).unwrap_or((0, 0));
                             ui.label(format!("Foglio {} di {} · poster {}×{} · riquadro {}, {}", prev + 1, sheets.max(1), self.draft.poster, self.draft.poster, r + 1, c + 1));
                         } else {
-                            ui.label(format!("Foglio {} di {} · {} pag. per foglio", prev + 1, sheets.max(1), nup));
+                            ui.label(if self.st.lang == Lang::En { format!("Sheet {} of {} - {} page(s) per sheet", prev + 1, sheets.max(1), nup) } else { format!("Foglio {} di {} · {} pag. per foglio", prev + 1, sheets.max(1), nup) });
                         }
                         if grp_on {
                             ui.label(RichText::new(format!("Gruppo: {} pagine da {} schede", g_items.len(),

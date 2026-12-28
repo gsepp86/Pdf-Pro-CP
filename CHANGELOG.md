@@ -6,6 +6,8 @@
   trascinando sul testo si sceglie solo il pezzo da correggere.
 - L'intero paragrafo come casella di testo è una scelta nella finestra
   («Modifica intero paragrafo»), non più il comportamento automatico.
+- Anteprima di stampa: i numeri dei fogli non si fermano più a 40; si vedono tutti
+  (scorrevoli) con il totale scritto sopra, così non sembra che le pagine siano meno.
 
 ## 0.5.0 — firma, timbri, copia area, lettura ebook (2026-12-28)
 
