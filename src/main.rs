@@ -1,4 +1,4 @@
-// PDF Pro CP 0.5.0 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.5.1 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -15,7 +15,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.5.0";
+const VERSION: &str = "0.5.1";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -1355,7 +1355,7 @@ struct Edit { page: usize, kind: EditKind, rect: [f32; 4], color: [u8; 3], size:
 /// Trascinamento in corso sulla pagina (nuova forma/disegno oppure spostamento di un elemento).
 struct EditDrag { doc: usize, page: usize, start: (f32, f32), cur: (f32, f32), points: Vec<(f32, f32)>, moving: Option<usize>, orig_rect: [f32; 4], orig_points: Vec<(f32, f32)> }
 /// Testo/nota in attesa di scrittura nella finestrella.
-struct PendingText { doc: usize, page: usize, rect: [f32; 4], note: bool, original: Option<String>, size: f32, text: String, first: bool, para: bool }
+struct PendingText { doc: usize, page: usize, rect: [f32; 4], note: bool, original: Option<String>, size: f32, text: String, first: bool, para: bool, para_text: Option<String>, para_rect: [f32; 4] }
 /// Chiusura da confermare perche' ci sono modifiche non salvate.
 #[derive(Clone, Copy, PartialEq)]
 enum ConfirmClose { Doc(usize), All, Quit }
@@ -1427,6 +1427,24 @@ fn paragraph_at(chars: &[TCh], x: f32, y: f32) -> Option<(String, [f32; 4], f32)
         rect[2] = rect[2].max(r[2]); rect[3] = rect[3].max(r[3]);
     }
     Some((text, rect, size))
+}
+/// Frammento di testo trascinato col mouse: testo, rettangolo, dimensione.
+fn fragment_at(chars: &[TCh], a: (f32, f32), b: (f32, f32)) -> Option<(String, [f32; 4], f32)> {
+    let ka = hit(chars, a.0, a.1)?;
+    let kb = hit(chars, b.0, b.1)?;
+    let (lo, hi) = (ka.min(kb), ka.max(kb));
+    if hi - lo < 1 { return None; }
+    let text: String = chars[lo..=hi].iter().map(|c| c.c).collect::<String>().replace(['\n', '\r'], " ").trim().to_string();
+    if text.is_empty() { return None; }
+    let mut rect = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for c in &chars[lo..=hi] {
+        if c.r[2] - c.r[0] > 0.01 && c.r[3] - c.r[1] > 0.01 {
+            rect[0] = rect[0].min(c.r[0]); rect[1] = rect[1].min(c.r[1]);
+            rect[2] = rect[2].max(c.r[2]); rect[3] = rect[3].max(c.r[3]);
+        }
+    }
+    if rect[0] == f32::MAX { return None; }
+    Some((text, rect, ((rect[3] - rect[1]) * 0.82).clamp(6.0, 72.0)))
 }
 /// Testo di una pagina riadattato per la lettura (stile ebook): righe unite in paragrafi.
 fn reading_text(chars: &[TCh]) -> String {
@@ -1910,7 +1928,7 @@ impl App {
                                     if note { [d.start.0, (d.start.1 - 24.0).max(0.0), (d.start.0 + 24.0).min(pw), d.start.1] }
                                     else { [d.start.0, (d.start.1 - self.edit_size * 1.6).max(0.0), (d.start.0 + 200.0).min(pw), d.start.1] }
                                 } else { r };
-                                self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true, para: false });
+                                self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true, para: false, para_text: None, para_rect: [0.0; 4] });
                             }
                             EditTool::Ink => {
                                 if d.points.len() > 1 {
@@ -1929,10 +1947,16 @@ impl App {
                             }
                             EditTool::ModifyText => {
                                 self.ensure_chars(i, page);
-                                let found = self.docs[i].text.get(&page).and_then(|ch| paragraph_at(ch, d.start.0, d.start.1));
+                                let dragged = (d.cur.0 - d.start.0).abs() > 6.0 || (d.cur.1 - d.start.1).abs() > 6.0;
+                                let found = self.docs[i].text.get(&page).and_then(|ch| {
+                                    if dragged { fragment_at(ch, d.start, d.cur).or_else(|| line_at(ch, d.start.0, d.start.1)) }
+                                    else { line_at(ch, d.start.0, d.start.1) }
+                                });
+                                let para = self.docs[i].text.get(&page).and_then(|ch| paragraph_at(ch, d.start.0, d.start.1));
                                 match found {
                                     Some((original, rect, size)) => {
-                                        self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size, text: original, first: true, para: true });
+                                        let (para_text, para_rect) = match para { Some((t, r, _)) => (Some(t), r), None => (None, [0.0; 4]) };
+                                        self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size: size * 0.82, text: original, first: true, para: false, para_text, para_rect });
                                     }
                                     None => { no_text = true; }
                                 }
@@ -1960,14 +1984,16 @@ impl App {
                             let note = tool == EditTool::Note;
                             let rect = if note { [pt.0, (pt.1 - 24.0).max(0.0), (pt.0 + 24.0).min(pw), pt.1] }
                                 else { [pt.0, (pt.1 - self.edit_size * 1.6).max(0.0), (pt.0 + 200.0).min(pw), pt.1] };
-                            self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true, para: false });
+                            self.pending_text = Some(PendingText { doc: i, page, rect, note, original: None, size: self.edit_size, text: String::new(), first: true, para: false, para_text: None, para_rect: [0.0; 4] });
                         }
                         EditTool::ModifyText => {
                             self.ensure_chars(i, page);
-                            let found = self.docs[i].text.get(&page).and_then(|ch| paragraph_at(ch, pt.0, pt.1));
+                            let found = self.docs[i].text.get(&page).and_then(|ch| line_at(ch, pt.0, pt.1));
+                            let para = self.docs[i].text.get(&page).and_then(|ch| paragraph_at(ch, pt.0, pt.1));
                             match found {
                                 Some((original, rect, size)) => {
-                                    self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size, text: original, first: true, para: true });
+                                    let (para_text, para_rect) = match para { Some((t, r, _)) => (Some(t), r), None => (None, [0.0; 4]) };
+                                    self.pending_text = Some(PendingText { doc: i, page, rect, note: false, original: Some(original.clone()), size: size * 0.82, text: original, first: true, para: false, para_text, para_rect });
                                 }
                                 None => { no_text = true; }
                             }
@@ -2328,7 +2354,7 @@ impl App {
                     if ui.add_enabled(can_redo, Button::new("Ripristina (Ctrl+Y)")).clicked() { self.redo_edit(di); }
                     if ui.add_enabled(n_edits > 0, Button::new(RichText::new("Salva copia con modifiche… (Ctrl+S)").strong().color(Color32::WHITE)).fill(ACCENT)).clicked() { save = true; }
                     ui.label(RichText::new(format!("{n_edits} modifiche{}", if dirty { " · non salvate" } else { "" })).small());
-                    ui.label(RichText::new("«Modifica testo»: clicca un paragrafo e riscrivilo come una casella di testo. Puoi stampare subito, senza salvare; l'originale non viene toccato.").weak().small());
+                    ui.label(RichText::new(tr(self.st.lang, "«Modifica testo»: clicca una riga o trascina sul pezzo da correggere, il carattere resta originale. Puoi stampare subito, senza salvare.", "Edit text: click a line or drag over the piece to fix, the original font is kept. You can print right away, without saving.")).weak().small());
                 });
             });
         if apply_sel { self.apply_markup_to_selection(); }
@@ -2346,7 +2372,14 @@ impl App {
         egui::Window::new(title).open(&mut open).collapsible(false).resizable(false)
             .pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.screen_rect().center()).show(ctx, |ui| {
             ui.set_min_width(420.0);
-            ui.label(if pt.note { "Scrivi la nota: nel PDF comparirà come commento (icona gialla). Invio va a capo, Ctrl+Invio conferma." } else if pt.original.is_some() { tr(self.st.lang, "Correggi il paragrafo come in una casella di testo: nella copia salvata il vecchio viene coperto e il nuovo va a capo da solo. Invio va a capo, Ctrl+Invio conferma.", "Edit the paragraph like a text box: in the saved copy the old text is covered and the new one wraps by itself. Enter for a new line, Ctrl+Enter to confirm.") } else { "Scrivi il testo: comparirà sulla pagina nella posizione scelta. Invio va a capo, Ctrl+Invio conferma." });
+            ui.label(if pt.note { "Scrivi la nota: nel PDF comparirà come commento (icona gialla). Invio va a capo, Ctrl+Invio conferma." } else if pt.original.is_some() { tr(self.st.lang, "Correggi solo questa parte: il carattere resta quello originale. Trascina sul testo per scegliere un pezzo più piccolo o più grande. Invio va a capo, Ctrl+Invio conferma.", "Edit only this part: the original font is kept. Drag over the text to choose a smaller or larger piece. Enter for a new line, Ctrl+Enter to confirm.") } else { "Scrivi il testo: comparirà sulla pagina nella posizione scelta. Invio va a capo, Ctrl+Invio conferma." });
+            if pt.para_text.is_some() {
+                let mut para = pt.para;
+                if ui.checkbox(&mut para, tr(self.st.lang, "Modifica intero paragrafo (casella di testo, carattere standard)", "Edit whole paragraph (text box, standard font)")).changed() {
+                    pt.para = para;
+                    pt.text = if para { pt.para_text.clone().unwrap_or_default() } else { pt.original.clone().unwrap_or_default() };
+                }
+            }
             let r = ui.add(egui::TextEdit::multiline(&mut pt.text).hint_text("Scrivi qui…").desired_width(420.0).desired_rows(4));
             if pt.first { r.request_focus(); pt.first = false; }
             id_first = Some(r.id);
@@ -2365,7 +2398,8 @@ impl App {
                     else if pt.para { EditKind::ReplacePara { text: txt } }
                     else if let Some(original) = pt.original.clone() { EditKind::Replace { original, text: txt } }
                     else { EditKind::Text(txt) };
-                let e = Edit { page: pt.page, kind, rect: pt.rect, color: self.edit_color, size: pt.size, width: self.edit_width };
+                let rect = if pt.para { pt.para_rect } else { pt.rect };
+                let e = Edit { page: pt.page, kind, rect, color: self.edit_color, size: pt.size, width: self.edit_width };
                 self.add_edit(pt.doc, e);
             }
             return;

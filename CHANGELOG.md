@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — correzione Modifica testo (2026-12-28)
+
+- «Modifica testo» torna a correggere la riga cliccata con il carattere originale;
+  trascinando sul testo si sceglie solo il pezzo da correggere.
+- L'intero paragrafo come casella di testo è una scelta nella finestra
+  («Modifica intero paragrafo»), non più il comportamento automatico.
+
 ## 0.5.0 — firma, timbri, copia area, lettura ebook (2026-12-28)
 
 - «Modifica testo» apre tutto il paragrafo come una casella di testo, con a capo automatico.
