@@ -1,4 +1,4 @@
-// PDF Pro CP 0.5.5 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 1.2.0 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -15,7 +15,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.5.5";
+const VERSION: &str = "1.2.0";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -1580,7 +1580,87 @@ fn edit_contains(e: &Edit, x: f32, y: f32) -> bool {
 }
 
 // ---------- applicazione ----------
-struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, sizes: Vec<(f32, f32)>, cur: usize, zoom: f32, fitpage: bool, tex: HashMap<(usize, i32), egui::TextureHandle>, text: HashMap<usize, Vec<TCh>>, ptext: HashMap<usize, Vec<char>>, edits: Vec<Edit>, undo: Vec<Vec<Edit>>, redo: Vec<Vec<Edit>>, dirty: bool, edits_rev: u64 }
+// ---------- compilazione moduli PDF (AcroForm) ----------
+#[derive(Clone, Copy, PartialEq)]
+enum FormKind { Text, Check, Radio, Choice }
+#[derive(Clone)]
+struct FormField { page: usize, rect: [f32; 4], kind: FormKind, value: String, checked: bool, options: Vec<String> }
+fn load_form_fields(pdf: &PdfDocument) -> Vec<FormField> {
+    let mut out = Vec::new();
+    for p in 0..pdf.pages().len() {
+        let Ok(page) = pdf.pages().get(p) else { continue };
+        for a in page.annotations().iter() {
+            let Some(w) = a.as_widget_annotation() else { continue };
+            let Some(f) = w.form_field() else { continue };
+            let Ok(b) = a.bounds() else { continue };
+            let rect = [b.left().value, b.bottom().value, b.right().value, b.top().value];
+            let (kind, value, checked, options) = match f.field_type() {
+                PdfFormFieldType::Text => (FormKind::Text, f.as_text_field().and_then(|t| t.value()).unwrap_or_default(), false, Vec::new()),
+                PdfFormFieldType::Checkbox => (FormKind::Check, String::new(), f.as_checkbox_field().and_then(|c| c.is_checked().ok()).unwrap_or(false), Vec::new()),
+                PdfFormFieldType::RadioButton => (FormKind::Radio, String::new(), f.as_radio_button_field().and_then(|c| c.is_checked().ok()).unwrap_or(false), Vec::new()),
+                PdfFormFieldType::ComboBox => (FormKind::Choice, f.as_combo_box_field().and_then(|c| c.value()).unwrap_or_default(), false,
+                    f.as_combo_box_field().map(|c| c.options().iter().filter_map(|o| o.label().cloned()).collect()).unwrap_or_default()),
+                PdfFormFieldType::ListBox => (FormKind::Choice, f.as_list_box_field().and_then(|c| c.value()).unwrap_or_default(), false,
+                    f.as_list_box_field().map(|c| c.options().iter().filter_map(|o| o.label().cloned()).collect()).unwrap_or_default()),
+                _ => continue,
+            };
+            out.push(FormField { page: p as usize, rect, kind, value, checked, options });
+        }
+    }
+    out
+}
+/// Scrive il valore nel campo vero del documento in memoria (testo/checkbox/radio);
+/// combo/list non hanno set in pdfium-render: restano materializzati in stampa/copia.
+fn apply_form_value(pdf: &mut PdfDocument, fld: &FormField) {
+    let Ok(mut page) = pdf.pages_mut().get(fld.page as u16) else { return };
+    for mut a in page.annotations_mut().iter() {
+        let Ok(b) = a.bounds() else { continue };
+        if (b.left().value - fld.rect[0]).abs() > 1.0 || (b.bottom().value - fld.rect[1]).abs() > 1.0 { continue; }
+        if let Some(w) = a.as_widget_annotation_mut() {
+            if let Some(f) = w.form_field_mut() {
+                match fld.kind {
+                    FormKind::Text => { if let Some(t) = f.as_text_field_mut() { let _ = t.set_value(&fld.value); } }
+                    FormKind::Check => { if let Some(c) = f.as_checkbox_field_mut() { let _ = c.set_checked(fld.checked); } }
+                    FormKind::Radio => { if fld.checked { if let Some(c) = f.as_radio_button_field_mut() { let _ = c.set_checked(); } } }
+                    FormKind::Choice => {}
+                }
+            }
+        }
+    }
+}
+/// Materializza i valori compilati come testo/X su una pagina copiata (stampa su PDF/copia con modifiche).
+fn stamp_form_values(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDocument, font: PdfFontToken, fields: &[FormField], page_idx: usize) {
+    for fld in fields.iter().filter(|f| f.page == page_idx) {
+        let bounds = PdfRect::new_from_values(fld.rect[1], fld.rect[0], fld.rect[3], fld.rect[2]);
+        if matches!(fld.kind, FormKind::Check | FormKind::Radio) {
+            if !fld.checked { continue; }
+            if let Ok(mut a) = page.annotations_mut().create_stamp_annotation() {
+                let _ = a.set_bounds(bounds);
+                let _ = a.objects_mut().create_path_object_line(
+                    PdfPoints::new(fld.rect[0] + 2.0), PdfPoints::new(fld.rect[1] + 2.0),
+                    PdfPoints::new(fld.rect[2] - 2.0), PdfPoints::new(fld.rect[3] - 2.0),
+                    PdfColor::new(0, 0, 0, 255), PdfPoints::new(1.8));
+                let _ = a.objects_mut().create_path_object_line(
+                    PdfPoints::new(fld.rect[0] + 2.0), PdfPoints::new(fld.rect[3] - 2.0),
+                    PdfPoints::new(fld.rect[2] - 2.0), PdfPoints::new(fld.rect[1] + 2.0),
+                    PdfColor::new(0, 0, 0, 255), PdfPoints::new(1.8));
+                let _ = a.set_is_printed(true);
+            }
+        } else if !fld.value.trim().is_empty() {
+            if let Ok(mut a) = page.annotations_mut().create_stamp_annotation() {
+                let _ = a.set_bounds(bounds);
+                let size = ((fld.rect[3] - fld.rect[1]) * 0.62).clamp(7.0, 14.0);
+                if let Ok(mut obj) = PdfPageTextObject::new(doc, &fld.value, font, PdfPoints::new(size)) {
+                    let _ = obj.set_fill_color(PdfColor::new(0, 0, 0, 255));
+                    let _ = obj.translate(PdfPoints::new(fld.rect[0] + 2.0), PdfPoints::new(fld.rect[1] + (fld.rect[3] - fld.rect[1] - size) * 0.32));
+                    let _ = a.objects_mut().add_text_object(obj);
+                }
+                let _ = a.set_is_printed(true);
+            }
+        }
+    }
+}
+struct Doc { id: u64, pdf: PdfDocument<'static>, path: PathBuf, name: String, sizes: Vec<(f32, f32)>, cur: usize, zoom: f32, fitpage: bool, tex: HashMap<(usize, i32), egui::TextureHandle>, text: HashMap<usize, Vec<TCh>>, ptext: HashMap<usize, Vec<char>>, edits: Vec<Edit>, undo: Vec<Vec<Edit>>, redo: Vec<Vec<Edit>>, dirty: bool, edits_rev: u64 , form: Vec<FormField>, form_dirty: bool}
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Home, Doc(usize) }
 type PvKey = (u64, ColorMode, i32, i32, i32, bool); // versione del foglio + colore + chiaro/scuro + contrasto + colori + inversione
@@ -1743,7 +1823,7 @@ struct App {
     show_pall: bool, pa_mode: bool, dlg_focus: DlgFocus,
     over_acc: f32, over_at: Instant, edge: (bool, bool), scroll_reset: Option<bool>, tabs_overflow: bool,
     task: Vec<PrintTask>, tab_drag: Option<usize>, next_id: u64, quick_rect: egui::Rect,
-    pwd_req: Option<PwdReq>, pwd_queue: Vec<PathBuf>,
+    pwd_req: Option<PwdReq>, form_edit: Option<(usize, usize, String, bool)>, pwd_queue: Vec<PathBuf>,
     upd: Upd, upd_rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     inst: Inst, inst_rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     drv_key: String, drv_info: Option<spool::DriverPrefs>, drv_sync: bool,
@@ -1791,7 +1871,7 @@ impl App {
         detect_byte_order(pdfium);
         let start_pan = st.start_pan;
         let ipc = listener.map(|l| { let (tx, rx) = std::sync::mpsc::channel(); serve(l, tx, cc.egui_ctx.clone()); rx });
-        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, dlg_focus: DlgFocus::default(), over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: vec![], tab_drag: None, next_id: 1, quick_rect: egui::Rect::NOTHING, pwd_req: None, pwd_queue: vec![], upd: Upd::None, upd_rx: None, inst: Inst::None, inst_rx: None, drv_key: String::new(), drv_info: None, drv_sync: false, grp_use: false, grp_pages: vec![], thumb_panel, facing, thumbs: HashMap::new(), edited_cache: HashMap::new(), edited_rev: HashMap::new(), editor: false, tool: EditTool::ModifyText, edit_color: [0, 0, 0], edit_size: 14.0, edit_width: 2.0, sel_edit: None, allow_close: false, edit_drag: None, pending_text: None, confirm_close: None, reading: false, read_size: 19.0, stamp_text: "APPROVATO".into(), sign_open: false, sign_strokes: vec![], sign_cur: vec![], clip_img: None, clip_tex: None };
+        let mut app = App { pdfium, docs: vec![], tab: Tab::Home, draft: st.clone(), st, printers, show_print: false, prev: 0, pv: None, msg: String::new(), msg_at: None, logo, fs: false, show_info: false, scroll_tab: false, ipc, boot: 0, boot_frames: 0, sel: None, paper: A4, paper_key: (String::new(), String::new()), pv_raw: None, pv_gen: 0, last_size: (0, 0), last_change: Instant::now(), pan: start_pan, search: String::new(), search_hit: None, search_focus: false, jump: false, show_cfg: false, cfg: Settings::default(), cfg_tab: 0, show_pall: false, pa_mode: false, dlg_focus: DlgFocus::default(), over_acc: 0.0, over_at: Instant::now(), edge: (true, false), scroll_reset: None, tabs_overflow: false, task: vec![], tab_drag: None, next_id: 1, quick_rect: egui::Rect::NOTHING, pwd_req: None, form_edit: None, pwd_queue: vec![], upd: Upd::None, upd_rx: None, inst: Inst::None, inst_rx: None, drv_key: String::new(), drv_info: None, drv_sync: false, grp_use: false, grp_pages: vec![], thumb_panel, facing, thumbs: HashMap::new(), edited_cache: HashMap::new(), edited_rev: HashMap::new(), editor: false, tool: EditTool::ModifyText, edit_color: [0, 0, 0], edit_size: 14.0, edit_width: 2.0, sel_edit: None, allow_close: false, edit_drag: None, pending_text: None, confirm_close: None, reading: false, read_size: 19.0, stamp_text: "APPROVATO".into(), sign_open: false, sign_strokes: vec![], sign_cur: vec![], clip_img: None, clip_tex: None };
         for a in init { app.open(a); }
         app
     }
@@ -1868,7 +1948,8 @@ impl App {
         if sizes.is_empty() { return Load::Fail("il documento non contiene pagine".into()); }
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let id = self.next_id; self.next_id += 1;
-        self.docs.push(Doc { id, pdf, path, name, sizes, cur: 0, zoom: 1.0, fitpage: self.st.fit_page, tex: HashMap::new(), text: HashMap::new(), ptext: HashMap::new(), edits: Vec::new(), undo: Vec::new(), redo: Vec::new(), dirty: false, edits_rev: 0 });
+        let form = load_form_fields(&pdf);
+                    self.docs.push(Doc { id, pdf, form, form_dirty: false, path, name, sizes, cur: 0, zoom: 1.0, fitpage: self.st.fit_page, tex: HashMap::new(), text: HashMap::new(), ptext: HashMap::new(), edits: Vec::new(), undo: Vec::new(), redo: Vec::new(), dirty: false, edits_rev: 0 });
         self.tab = Tab::Doc(self.docs.len() - 1);
         self.scroll_tab = true;
         Load::Ok
@@ -1955,6 +2036,7 @@ impl App {
     /// Disegna una pagina nell'area documento e ne gestisce selezione testo ed editor.
     /// Restituisce (pagina senza testo selezionabile, copia richiesta).
     fn page_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, i: usize, page: usize, w: f32, h: f32, centered: bool) -> (bool, bool) {
+        let mut form_click: Option<usize> = None;
         let (mut no_text, mut copy_req) = (false, false);
         let bucket = (((w * ctx.pixels_per_point()) as i32).clamp(800, 3200) + 399) / 400 * 400;
         let Some(t) = self.get_tex(ctx, i, page, bucket) else { return (false, false) };
@@ -2136,7 +2218,13 @@ impl App {
                     let (x, y) = to_pt(p);
                     if let Some(k) = hit(chars, x, y) { s.b = k; }
                 }
-            } else if resp.clicked() { *sel = None; }
+            } else if resp.clicked() {
+                *sel = None;
+                if let Some(pos) = resp.interact_pointer_pos() {
+                    let (x, y) = to_pt(pos);
+                    form_click = self.docs[i].form.iter().position(|f| f.page == page && x >= f.rect[0] && x <= f.rect[2] && y >= f.rect[1] && y <= f.rect[3]);
+                }
+            }
         }
         if let (false, Some(tx)) = (q.is_empty(), ptext) {
             let cur_hit = shit.filter(|(p, _)| *p == page).map(|(_, st)| st);
@@ -2149,6 +2237,20 @@ impl App {
             if s.doc == i && s.page == page {
                 let (lo, hi) = (s.a.min(s.b), s.a.max(s.b));
                 for c in chars.iter().skip(lo).take(hi + 1 - lo) { if c.r[2] - c.r[0] >= 0.01 { ui.painter().rect_filled(rect_of(c), 0.0, Color32::from_rgba_unmultiplied(51, 144, 255, 90)); } }
+            }
+        }
+        // campi modulo: bordo azzurro, X checkbox, valore scelte
+        for fld in self.docs[i].form.iter().filter(|f| f.page == page) {
+            let fr = rect_scr(fld.rect);
+            ui.painter().rect_stroke(fr, 0.0, egui::Stroke::new(1.2_f32, Color32::from_rgb(70, 140, 220)));
+            if fld.checked && matches!(fld.kind, FormKind::Check | FormKind::Radio) {
+                ui.painter().line_segment([fr.min + egui::vec2(2.0, 2.0), fr.max - egui::vec2(2.0, 2.0)], egui::Stroke::new(1.8_f32, Color32::BLACK));
+                ui.painter().line_segment([egui::pos2(fr.min.x + 2.0, fr.max.y - 2.0), egui::pos2(fr.max.x - 2.0, fr.min.y + 2.0)], egui::Stroke::new(1.8_f32, Color32::BLACK));
+            }
+            if fld.kind == FormKind::Choice && !fld.value.is_empty() {
+                let fs = (fr.height() * 0.62).clamp(8.0, 22.0);
+                let galley = ui.painter().layout_no_wrap(fld.value.clone(), egui::FontId::proportional(fs), Color32::BLACK);
+                ui.painter().galley(egui::pos2(fr.min.x + 3.0, fr.center().y - galley.size().y / 2.0), galley, Color32::BLACK);
             }
         }
         // ---- modifiche aggiunte (anteprima sopra la pagina) ----
@@ -2264,6 +2366,21 @@ impl App {
                 ui.close_menu();
             }
         });
+        if let Some(fi) = form_click {
+            let fld = self.docs[i].form[fi].clone();
+            if matches!(fld.kind, FormKind::Check | FormKind::Radio) {
+                let d = &mut self.docs[i];
+                if fld.kind == FormKind::Radio { for f in d.form.iter_mut().filter(|f| f.kind == FormKind::Radio) { f.checked = false; } }
+                d.form[fi].checked = !fld.checked || fld.kind == FormKind::Radio;
+                let f2 = d.form[fi].clone();
+                apply_form_value(&mut d.pdf, &f2);
+                d.form_dirty = true; d.dirty = true; d.edits_rev += 1;
+                d.tex.retain(|k, _| k.0 != page);
+                self.pv = None; self.pv_raw = None;
+            } else {
+                self.form_edit = Some((i, fi, fld.value.clone(), true));
+            }
+        }
         (no_text, copy_req)
     }
 
@@ -2572,13 +2689,20 @@ impl App {
             let mut page = dest.pages().get(e.page as u16).map_err(|x| format!("Pagina {} non raggiungibile: {x}", e.page + 1))?;
             apply_edit_annotation(&mut page, &dest, font, e)?;
         }
+        if d.form_dirty {
+            for p in 0..d.sizes.len() {
+                if let Ok(mut page) = dest.pages().get(p as u16) {
+                    stamp_form_values(&mut page, &dest, font[0], &d.form, p);
+                }
+            }
+        }
         Ok(dest)
     }
     /// Aggiorna la cache delle copie modificate per i documenti indicati (solo se cambiati).
     fn refresh_edited(&mut self, ids: &[u64]) {
         for &id in ids {
             let Some(di) = self.docs.iter().position(|d| d.id == id) else { continue };
-            if self.docs[di].edits.is_empty() {
+            if self.docs[di].edits.is_empty() && !self.docs[di].form_dirty {
                 self.edited_cache.remove(&id); self.edited_rev.remove(&id);
             } else if self.edited_rev.get(&id) != Some(&self.docs[di].edits_rev) {
                 if let Ok(doc) = self.build_edited_doc(di) {
@@ -2592,7 +2716,7 @@ impl App {
     /// L'originale non viene mai sovrascritto. Restituisce true se il file e' stato scritto.
     fn save_edited_copy(&mut self, di: usize) -> bool {
         let Some((doc_path, doc_name, edits, n_pages)) = self.docs.get(di).map(|d| (d.path.clone(), d.name.clone(), d.edits.clone(), d.sizes.len())) else { return false };
-        if edits.is_empty() { self.toast("Nessuna modifica da salvare: aggiungi prima testo, evidenziazioni o forme".into()); return false; }
+        if edits.is_empty() && !self.docs[di].form_dirty { self.toast("Nessuna modifica da salvare: aggiungi prima testo, evidenziazioni o forme".into()); return false; }
         let stem = doc_path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(doc_name);
         let mut dlg = rfd::FileDialog::new().set_title("Salva copia con modifiche").set_file_name(format!("{stem} (modificato).pdf")).add_filter("PDF", &["pdf"]);
         if let Some(dir) = doc_path.parent() { dlg = dlg.set_directory(dir); }
@@ -2604,7 +2728,16 @@ impl App {
             return false;
         }
         let _ = n_pages;
+        let only_form = edits.is_empty();
         let result = (|| -> Result<(), String> {
+            if only_form {
+                // solo moduli: salvataggio vero dei campi AcroForm
+                let tmp = path.with_extension("pdf.tmp");
+                self.docs[di].pdf.save_to_file(&tmp).map_err(|e| format!("Non riesco a scrivere «{}»: {e}", tmp.display()))?;
+                if path.exists() { let _ = std::fs::remove_file(&path); }
+                std::fs::rename(&tmp, &path).map_err(|e| format!("Non riesco a completare il salvataggio di «{}»: {e}", path.display()))?;
+                return Ok(());
+            }
             let dest = self.build_edited_doc(di)?;
             // scrittura su file temporaneo e poi rinomina: niente copie a meta'
             let tmp = path.with_extension("pdf.tmp");
@@ -2615,7 +2748,7 @@ impl App {
         })();
         match result {
             Ok(()) => {
-                if let Some(d) = self.docs.get_mut(di) { d.dirty = false; }
+                if let Some(d) = self.docs.get_mut(di) { d.dirty = false; d.form_dirty = false; }
                 let nome = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 self.toast(format!("Copia con modifiche salvata: {nome}"));
                 true
@@ -3972,6 +4105,45 @@ fn mi(ui: &mut egui::Ui, text: &str, shortcut: &str, en: bool) -> bool {
     c
 }
 
+impl App {
+    fn form_window(&mut self, ctx: &egui::Context) {
+        let Some((di, fi, mut text, first)) = self.form_edit.take() else { return };
+        if di >= self.docs.len() || fi >= self.docs[di].form.len() { return; }
+        let fld = self.docs[di].form[fi].clone();
+        let mut open = true;
+        let mut done = false;
+        let mut cancel = false;
+        egui::Window::new(tr(self.st.lang, "Compila il campo", "Fill in the field")).open(&mut open).collapsible(false).resizable(false)
+            .pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.screen_rect().center()).show(ctx, |ui| {
+            ui.set_min_width(340.0);
+            if fld.kind == FormKind::Choice && !fld.options.is_empty() {
+                for opt in &fld.options {
+                    if ui.selectable_label(&text == opt, opt).clicked() { text = opt.clone(); }
+                }
+            }
+            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(340.0));
+            if first { r.request_focus(); }
+            ui.horizontal(|ui| {
+                if ui.add(Button::new(RichText::new(tr(self.st.lang, "Conferma", "Confirm")).strong().color(Color32::WHITE)).fill(ACCENT).min_size(Vec2::new(120.0, 32.0))).clicked() { done = true; }
+                if ui.add(Button::new(tr(self.st.lang, "Annulla", "Cancel")).min_size(Vec2::new(100.0, 32.0))).clicked() { cancel = true; }
+            });
+            if ui.input(|i| i.key_pressed(egui::Key::Enter)) { done = true; }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) { cancel = true; }
+        });
+        if done {
+            let d = &mut self.docs[di];
+            d.form[fi].value = text;
+            let f2 = d.form[fi].clone();
+            apply_form_value(&mut d.pdf, &f2);
+            d.form_dirty = true;
+            let page = f2.page;
+            d.tex.retain(|k, _| k.0 != page);
+            self.pv = None; self.pv_raw = None; self.docs[di].dirty = true; self.docs[di].edits_rev += 1;
+        } else if open && !cancel {
+            self.form_edit = Some((di, fi, text, false));
+        }
+    }
+}
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _f: &mut eframe::Frame) {
         let before = self.st.clone();
@@ -4145,7 +4317,7 @@ impl eframe::App for App {
                                 if mi(ui, "Chiudi tutte le schede", "", has_docs) { close_all = true; }
                                 ui.separator();
                                 if mi(ui, if self.editor { "Chiudi editor" } else { "Modifica PDF (editor)…" }, "", cur_doc.is_some()) { self.editor = !self.editor; if self.editor { self.pan = false; } }
-                                if mi(ui, "Salva copia con modifiche…", "Ctrl+S", cur_doc.map(|i| !self.docs[i].edits.is_empty()).unwrap_or(false)) { save_copy = true; }
+                                if mi(ui, "Salva copia con modifiche…", "Ctrl+S", cur_doc.map(|i| !self.docs[i].edits.is_empty() || self.docs[i].form_dirty).unwrap_or(false)) { save_copy = true; }
                                 if mi(ui, if self.reading { tr(self.st.lang, "Chiudi modalità lettura", "Close reading mode") } else { tr(self.st.lang, "Modalità lettura (solo testo, stile ebook)", "Reading mode (text only, ebook style)") }, "", cur_doc.is_some()) { self.reading = !self.reading; }
                                 ui.separator();
                                 if mi(ui, "Copia testo selezionato", "Ctrl+C", cur_doc.is_some()) { copy_req = true; }
@@ -4574,6 +4746,7 @@ impl eframe::App for App {
             }
         }
         if self.pending_text.is_some() { self.pending_text_window(ctx); }
+        if self.form_edit.is_some() { self.form_window(ctx); }
         self.sign_window(ctx);
         if self.confirm_close.is_some() { self.confirm_close_window(ctx); }
         if self.pwd_req.is_some() { self.pwd_window(ctx); }

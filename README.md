@@ -27,6 +27,8 @@ Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
 
 ![Modalità lettura stile ebook](docs/screenshots/modalita-lettura.png)
 
+![Compilazione di un modulo PDF](docs/screenshots/modulo-pdf.png)
+
 ## Novità della 0.5.0
 
 - **Paragrafo come casella di testo**: «Modifica testo» apre tutto il paragrafo, con il testo che va a capo da solo nella copia salvata.

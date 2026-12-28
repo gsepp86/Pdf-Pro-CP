@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 — compilazione moduli PDF (2026-12-28)
+
+Salto di versione deciso da Jos: base solida, molte funzioni già utilizzabili (lettura, stampa, editor, firma, timbri, lettura ebook, moduli), anche se la modifica del testo esistente non è ancora perfetta.
+
+- Compilazione dei moduli PDF (AcroForm): clic su un campo testo o scelta per scrivere/scegliere il valore, checkbox e radio si commutano al clic. I valori si vedono in anteprima, si stampano anche senza salvare e si salvano in una copia (originale mai sovrascritto). Scritte in inglese se la lingua è inglese.
+
 ## 0.5.5 — dimensione carattere nella modifica (2026-12-28)
 
 - Il dato riscritto non esce più grande dell'originale: la dimensione del
