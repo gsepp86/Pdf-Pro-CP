@@ -1,4 +1,4 @@
-// PDF Pro CP 0.5.4 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 0.5.5 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -15,7 +15,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "0.5.4";
+const VERSION: &str = "0.5.5";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -1133,7 +1133,7 @@ fn replace_changed_span(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDoc
     let cx = (x0 + x1.max(x0 + 1.0)) / 2.0;
     let cy = (e.rect[1] + e.rect[3]) / 2.0;
     let mut style = 0usize;
-    let mut size = e.size;
+    let mut size = e.size.min((e.rect[3] - e.rect[1]) * 0.78);
     let mut best_area = 0.0f32;
     for obj in page.objects().iter() {
         if let Some(t) = obj.as_text_object() {
@@ -1153,7 +1153,7 @@ fn replace_changed_span(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDoc
                     let base = if f.is_fixed_pitch() || name.contains("courier") || name.contains("mono") { 8 }
                         else if f.is_serif() || name.contains("times") || name.contains("georgia") || name.contains("garamond") { 4 } else { 0 };
                     style = base + if bold && italic { 3 } else if bold { 1 } else if italic { 2 } else { 0 };
-                    size = t.scaled_font_size().value.max(5.0);
+                    size = t.scaled_font_size().value.min((e.rect[3] - e.rect[1]) * 0.78).max(5.0);
                 }
             }
         }

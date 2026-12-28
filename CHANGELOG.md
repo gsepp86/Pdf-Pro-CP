@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.5 — dimensione carattere nella modifica (2026-12-28)
+
+- Il dato riscritto non esce più grande dell'originale: la dimensione del
+  carattere è limitata all'altezza reale del rigo.
+
 ## 0.5.4 — anteprima modifica fedele, orizzontale più piccola (2026-12-28)
 
 - L'anteprima della modifica copre solo la parte cambiata (prima ridisegnava
