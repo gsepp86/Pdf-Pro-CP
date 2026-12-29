@@ -1,7 +1,7 @@
 # PDF Pro CP
 
-Prototipo con editor semplice, derivato da **PDF Reader CP**.
-Programma opensource progettato da **Peppe CP** con l'aiuto della IA.
+#### Editor semplice, derivato da **PDF Reader CP**.
+#### Programma opensource progettato da **Peppe CP** con l'aiuto della IA.
 
 Lettura e stampa rapida come PDF Reader CP, più un editor per le modifiche più comuni.
 Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
