@@ -1,5 +1,7 @@
 # PDF Pro CP
 
+🇬🇧 [English version](README.en.md)
+
 #### Editor semplice, derivato da **PDF Reader CP**.
 #### Programma opensource progettato da **Peppe CP** con l'aiuto della IA.
 
