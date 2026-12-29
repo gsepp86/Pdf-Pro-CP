@@ -1,3 +1,8 @@
+# PDF Pro CP 1.2.2
+
+## Novità della 1.2.2
+- **Protezione con password al salvataggio**: quando salvi un PDF compare una piccola finestra con la spunta «Proteggi con password» (non attiva di partenza). Se la attivi, il file salvato si apre solo con la password scelta (cifratura AES-256); dopo l'apertura stampa, copia e modifica restano consentite.
+
 # PDF Pro CP 0.5.0 — prototipo con editor
 
 ## Novità della 0.5.0

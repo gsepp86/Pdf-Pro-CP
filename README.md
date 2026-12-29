@@ -36,6 +36,10 @@ Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
 
 ![Compilazione di un modulo PDF](docs/screenshots/modulo-pdf.png)
 
+## Novità della 1.2.2
+
+- **Protezione con password al salvataggio**: quando salvi un PDF compare una piccola finestra con la spunta «Proteggi con password» (non attiva di partenza). Se la attivi, il file salvato si apre solo con la password scelta (cifratura AES-256); dopo l'apertura stampa, copia e modifica restano consentite.
+
 ## Novità della 0.5.0
 
 - **Paragrafo come casella di testo**: «Modifica testo» apre tutto il paragrafo, con il testo che va a capo da solo nella copia salvata.
