@@ -79,4 +79,6 @@ L'installer aggiunge al tasto destro dei PDF la voce **«Modifica con PDF Pro CP
 Windows: `build.bat` (scarica PDFium, compila con Cargo, crea l'installer con Inno Setup).
 Le icone in `assets/` sono salvate come testo base64 (`*.b64`) e decodificate in compilazione.
 
-Licenza MIT. Donazioni facoltative: https://paypal.me/PeppeCP
+Licenza MIT. Donazioni facoltative:
+
+<a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
