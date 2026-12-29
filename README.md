@@ -81,6 +81,6 @@ Le icone in `assets/` sono salvate come testo base64 (`*.b64`) e decodificate in
 
 Licenza MIT.
 
-Se vuoi sostenere il mio lavoro, premi il pulsante qui sotto per donare una somma a tua scelta. Ti ringrazio se lo farai! 😉
+#### Se vuoi contribuire al mio lavoro visto il tempo che ti farò risparmiare nella stampa di tanti file, modifiche rapide, compilazione pdf e funzioni extra esclusive ti lascio in basso il pulsante per contribuire anche con una piccola donazione simbolica visto che una app così utile gratis per sempre non la trovi ovunque apprezzo il gesto ;-)
 
 <a href="https://paypal.me/PeppeCP"><img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal&style=for-the-badge" alt="Donate via PayPal" width="220"></a>
