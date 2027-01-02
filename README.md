@@ -36,6 +36,10 @@ Le modifiche **non toccano mai il PDF originale**: si salvano in una copia
 
 ![Compilazione di un modulo PDF](docs/screenshots/modulo-pdf.png)
 
+## Novità della 1.2.3
+- **Editor, caratteri sballati**: molti PDF incorporano solo le lettere già usate nel documento. Se il nuovo testo contiene un carattere che lì non c'è (per esempio una cifra nuova in un importo), prima la sostituzione veniva forzata dentro quel carattere e uscivano quadratini o lettere sbagliate. Ora in quel caso la parte cambiata viene coperta e riscritta con un carattere **simile** all'originale (grassetto, corsivo o con grazie), non identico. È un miglioramento, non la correzione completa: per rifinire dimensione e allineamento serve ancora un PDF di esempio con valori fittizi.
+- **Avvio su PC puliti**: il runtime Microsoft (VCRUNTIME) è ora incorporato nel programma, così non va più installato a parte su un computer appena formattato.
+
 ## Novità della 1.2.2
 
 - **Protezione con password al salvataggio**: quando salvi un PDF compare una piccola finestra con la spunta «Proteggi con password» (non attiva di partenza). Se la attivi, il file salvato si apre solo con la password scelta (cifratura AES-256); dopo l'apertura stampa, copia e modifica restano consentite.

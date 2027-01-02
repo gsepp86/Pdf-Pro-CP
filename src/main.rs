@@ -1,4 +1,4 @@
-// PDF Pro CP 1.2.2 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
+// PDF Pro CP 1.2.3 (prototipo con editor) - Programma opensource progettato da Peppe CP con l'aiuto della IA.
 // Deriva da PDF Reader CP: lettura e stampa rapida, piu' un editor semplice (testo, evidenziazioni, note, forme, disegno).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui::{self, Button, Color32, RichText, Vec2};
@@ -16,7 +16,7 @@ const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")); // ic
 const LOGO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")); // logo dentro il programma: «READ & EDIT» obliquo in alto a sinistra
 const DONATE_URL: &str = "https://paypal.me/PeppeCP";
 const GITHUB_URL: &str = "https://github.com/gsepp86/Pdf-Pro-CP";
-const VERSION: &str = "1.2.2";
+const VERSION: &str = "1.2.3";
 const NUPS: [u32; 6] = [1, 2, 4, 6, 9, 16]; // pagine per foglio
 const QUICK_SECS: u64 = 3; // secondi in cui si puo' annullare la stampa subito prima che parta
 
@@ -1183,6 +1183,17 @@ fn edit_fonts(doc: &mut PdfDocument) -> [PdfFontToken; 12] {
      f.times_roman(), f.times_bold(), f.times_italic(), f.times_bold_italic(),
      f.courier(), f.courier_bold(), f.courier_oblique(), f.courier_bold_oblique()]
 }
+
+/// La sostituzione diretta dentro l'oggetto PDF (set_text) riscrive il testo
+/// nel carattere incorporato nel documento, che di solito contiene SOLO le
+/// lettere gia' usate (font "subset"): un carattere nuovo non ha il suo segno
+/// e PDFium lo disegna come quadratino o lettera sbagliata, pur rispondendo Ok.
+/// Quindi la via diretta si usa solo se ogni carattere del nuovo testo esiste
+/// gia' nel testo dell'oggetto; altrimenti si passa alla copertura e
+/// riscrittura della sola parte cambiata (replace_changed_span).
+fn can_set_text_in_place(cur: &str, text: &str) -> bool {
+    text.chars().all(|c| cur.contains(c))
+}
 fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDocument, fonts: [PdfFontToken; 12], e: &Edit) -> Result<(), String> {
     let font = fonts[0];
     let col = PdfColor::new(e.color[0], e.color[1], e.color[2], 255);
@@ -1243,7 +1254,7 @@ fn apply_edit_annotation(page: &mut pdfium_render::prelude::PdfPage, doc: &PdfDo
                             }
                             None => continue,
                         };
-                        if covers && cur.contains(original.as_str()) {
+                        if covers && cur.contains(original.as_str()) && can_set_text_in_place(&cur, text) {
                             if let Some(t) = obj.as_text_object_mut() {
                                 if t.set_text(cur.replacen(original.as_str(), text.as_str(), 1)).is_ok() { done = true; }
                             }
@@ -5192,5 +5203,21 @@ mod tests_dlg_keys {
         assert_eq!(dlg_decide(&[key(egui::Key::Enter, egui::Modifiers::COMMAND)], None, false), (false, false, 0));
         assert_eq!(dlg_decide(&[key(egui::Key::Enter, egui::Modifiers::SHIFT)], None, false), (false, false, 0));
         assert_eq!(dlg_decide(&[key(egui::Key::Tab, egui::Modifiers::COMMAND)], None, false), (false, false, 0));
+    }
+}
+
+#[cfg(test)]
+mod tests_editor_guard {
+    use super::*;
+    #[test]
+    fn set_text_solo_se_i_caratteri_esistono_gia() {
+        // importo con cifre gia' presenti nel rigo: via diretta ok
+        assert!(can_set_text_in_place("Totale 100,00", "100,00"));
+        assert!(can_set_text_in_place("Totale 100,00", "010"));
+        // cifra nuova non presente nel font incorporato parziale: niente via diretta
+        assert!(!can_set_text_in_place("Totale 100,00", "250,00"));
+        assert!(!can_set_text_in_place("Ciao", "Ciaò"));
+        // cancellazione: nessun carattere nuovo, via diretta ok
+        assert!(can_set_text_in_place("Totale 100,00", ""));
     }
 }
